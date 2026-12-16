@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "awe-corpus-manifest.schema.json",
+  "title": "AWE Gold-Standard Corpus Manifest",
+  "description": "Versioned corpus of benchmark essays (typed or scans) with optional expert reference scores and OCR ground truth. Validated in CI by validateManifest() and the golden-set tests.",
+  "type": "object",
+  "required": ["version", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Semver of the corpus itself, independent of app releases."
+    },
+    "notes": { "type": "string" },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/entry" }
+    }
+  },
+  "definitions": {
+    "entry": {
+      "type": "object",
+      "required": ["id", "courseCode"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+          "description": "Stable unique essay ID, e.g. LANC2160-syn-001."
+        },
+        "courseCode": {
+          "type": "string",
+          "description": "e.g. 0230, 0340, 0450, 0603, 0560, LANC2160, LANC1070, LANC2146, LANC2070."
+        },
+        "writingType": {
+          "type": "string",
+          "enum": ["summary", "synthesis", "report"],
+          "description": "Required by courses that branch on writing type (LANC2160, FP0560)."
+        },
+        "topic": { "type": "string" },
+        "sourceTextId": {
+          "type": "string",
+          "description": "Assignment/source-text ID for courses that require one (LANC2160, LANC1070, LANC2146, LANC2070, FP0560)."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Typed essay text, or a path to essays/<id>.txt."
+        },
+        "images": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" },
+          "description": "Ordered page scans in scans/ (JPEG/PNG/WebP) for OCR entries."
+        },
+        "ocrGroundTruth": {
+          "type": "string",
+          "description": "REQUIRED for scan entries: path to the human-verified transcription in ground-truth/."
+        },
+        "referenceScore": {
+          "type": "object",
+          "required": ["score", "maxScore", "raterId"],
+          "additionalProperties": false,
+          "properties": {
+            "score": { "type": "number", "minimum": 0 },
+            "maxScore": { "type": "number", "exclusiveMinimum": 0 },
+            "raterId": { "type": "string", "minLength": 1 },
+            "notes": { "type": "string" }
+          }
+        },
+        "repetitions": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "description": "How many times run-batch.mjs assesses this essay (reliability analysis)."
+        },
+        "notes": { "type": "string" }
+      },
+      "oneOf": [
+        { "required": ["text"] },
+        { "required": ["images", "ocrGroundTruth"] }
+      ]
+    }
+  }
+}

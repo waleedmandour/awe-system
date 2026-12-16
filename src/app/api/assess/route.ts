@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold, SchemaType, Schema } from '@google/generative-ai';
+import { createHash, randomUUID } from 'crypto';
 import { CLOUD_ASSESSMENT_TIERS, ALLOWED_CLOUD_MODELS, type ModelId } from '@/lib/config';
+import { logEvaluationRun, isEvalLogEnabled } from '@/lib/eval-logger';
+import { RUBRIC_VERSION_ID } from '@/lib/prompt-version';
 
 // IMPORTANT: Vercel Hobby plan ($20/mo) allows maxDuration = 60.
 // On the FREE tier, Vercel caps serverless functions at 10 seconds regardless of this setting.
@@ -1029,6 +1032,21 @@ export async function POST(request: NextRequest) {
 
     const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
 
+    // ── Deterministic decoding option (G7: generation-config auditability) ──
+    // AWE_PINNED_DECODING=1 pins temperature to 0 and seed to 42 for
+    // reproducibility-focused benchmark runs. The default behaviour (0.1)
+    // is unchanged for normal users. The active config is stamped into the
+    // response meta and the evaluation log so every score is attributable
+    // to the exact decoding parameters that produced it.
+    const pinnedDecoding = process.env.AWE_PINNED_DECODING === '1';
+    const generationTemperature = pinnedDecoding ? 0 : 0.1;
+    const activeDecoding = {
+      temperature: generationTemperature,
+      ...(pinnedDecoding ? { seed: 42 } : {}),
+      maxOutputTokens: 8192,
+      responseSchema: true,
+    };
+
     const isFoundation = ['0230', '0340', '0450', '0603'].includes(courseCode);
     // FP0560 follows the LANC2160 writing-task flow: a writingType of
     // "synthesis" (cause OR effect essay from TWO texts, official FP0560
@@ -1179,6 +1197,12 @@ export async function POST(request: NextRequest) {
     const MODEL_TIERS = resolveModelTiers(modelId);
     const requestDeadline = Date.now() + REQUEST_DEADLINE_MS;
 
+    // ── Benchmark instrumentation (G8: token usage & latency capture) ──
+    const promptHash = createHash('sha256').update(prompt).digest('hex').slice(0, 16);
+    const assessStartedAt = Date.now();
+    let lastUsageMetadata: any = null;
+    let usedModelName = '';
+
     modelTierLoop: for (let modelTierIndex = 0; modelTierIndex < MODEL_TIERS.length; modelTierIndex++) {
       const modelName = MODEL_TIERS[modelTierIndex];
       const model = genAI.getGenerativeModel({
@@ -1209,7 +1233,8 @@ export async function POST(request: NextRequest) {
           const result = await model.generateContent({
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
             generationConfig: {
-              temperature: 0.1,
+              temperature: generationTemperature,
+              ...(pinnedDecoding ? { seed: 42 } : {}),
               maxOutputTokens: 8192,
               responseMimeType: 'application/json',
               responseSchema: ASSESSMENT_SCHEMA,
@@ -1263,6 +1288,8 @@ export async function POST(request: NextRequest) {
           // ── Validate structure ──
           if (assessment?.scores && Array.isArray(assessment.scores)) {
             parsedOk = true;
+            lastUsageMetadata = (result.response as any)?.usageMetadata || null;
+            usedModelName = modelName;
             break modelTierLoop; // Success! Break completely out of the outer loop
           }
 
@@ -1384,6 +1411,38 @@ export async function POST(request: NextRequest) {
     let overallFeedback = clean(assessment.overallFeedback);
     if (!overallFeedback) overallFeedback = 'No overall feedback provided.';
 
+    // ── Benchmark instrumentation (G1/G8): server-side evaluation logging ──
+    const latencyMs = Date.now() - assessStartedAt;
+    const usage = lastUsageMetadata
+      ? {
+          promptTokens: Number(lastUsageMetadata.promptTokenCount) || null,
+          outputTokens: Number(lastUsageMetadata.candidatesTokenCount) || null,
+          totalTokens: Number(lastUsageMetadata.totalTokenCount) || null,
+        }
+      : null;
+
+    if (isEvalLogEnabled()) {
+      await logEvaluationRun({
+        runId: randomUUID(),
+        batchId: typeof body.batchId === 'string' ? body.batchId : null,
+        essayId: typeof body.essayId === 'string' ? body.essayId : null,
+        repetition: Number.isInteger(body.repetition) ? Number(body.repetition) : null,
+        mode: 'assess',
+        courseCode: courseCode ?? null,
+        writingType: writingType ?? null,
+        modelId: usedModelName,
+        authMode: clientApiKey ? 'client_key' : 'server_env',
+        rubricVersion: RUBRIC_VERSION_ID,
+        promptHash,
+        decoding: activeDecoding,
+        latencyMs,
+        promptTokens: usage?.promptTokens ?? null,
+        outputTokens: usage?.outputTokens ?? null,
+        totalTokens: usage?.totalTokens ?? null,
+        response: { scores: assessment.scores, totalScore, maxScore, percentage, overallFeedback, wordCount },
+      });
+    }
+
     return NextResponse.json({
       success: true,
       assessment: {
@@ -1395,7 +1454,14 @@ export async function POST(request: NextRequest) {
         wordCount,
         targetWordCount: (isFoundation || is0560LegacyExam || is0560Summary || is0560Synthesis || isSummaryWriting || isSynthesisWriting || isLanc1070 || isLanc2146) ? activeTargetWordCount : null,
         createdAt: new Date().toISOString(),
-      }
+      },
+      usage,
+      meta: {
+        rubricVersion: RUBRIC_VERSION_ID,
+        modelUsed: usedModelName,
+        latencyMs,
+        decoding: activeDecoding,
+      },
     });
   } catch (error) {
     console.error('Assessment error:', error);

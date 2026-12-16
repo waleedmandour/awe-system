@@ -361,8 +361,57 @@ export class LocalLLMService {
     }
     const wordCount = options.wordCount ?? essayText.trim().split(/\s+/).filter(Boolean).length;
     const prompt = buildLocalAssessmentPrompt(essayText, criteria, { ...options, wordCount });
+    const startedAt = Date.now();
     const rawResponse = await this.generateResponse(prompt);
-    return parseLocalAssessmentResponse(rawResponse, criteria, { ...options, wordCount });
+    const assessment = parseLocalAssessmentResponse(rawResponse, criteria, { ...options, wordCount });
+    this.postBenchmarkTelemetry(assessment, Date.now() - startedAt, options);
+    return assessment;
+  }
+
+  /**
+   * Benchmark instrumentation (G13): fire-and-forget telemetry for on-device
+   * assessment runs so local-LLM benchmark runs can be analysed with the same
+   * reliability pipeline as cloud runs (POST /api/eval/local-run).
+   *
+   * PRIVACY: local mode's guarantee is that essays never leave the browser.
+   * This telemetry therefore carries SCORE NUMBERS AND METADATA ONLY — the
+   * essay text, prompt, and feedback strings are never included, and the
+   * server-side endpoint enforces a strict field whitelist as defense in
+   * depth. Failures are silently ignored: telemetry must never break
+   * assessment, and nothing is sent at all unless the server enables
+   * AWE_EVAL_LOG (the endpoint accepts-and-drops otherwise).
+   */
+  private postBenchmarkTelemetry(
+    assessment: Assessment,
+    latencyMs: number,
+    options: LocalAssessmentOptions
+  ): void {
+    if (typeof window === 'undefined') return;
+    try {
+      void fetch('/api/eval/local-run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({
+          modelId: this.modelId,
+          device: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
+          latencyMs,
+          totalScore: assessment.totalScore,
+          maxScore: assessment.maxScore,
+          percentage: assessment.percentage,
+          wordCount: assessment.wordCount,
+          courseCode: options.courseCode ?? null,
+          writingType: options.writingType ?? null,
+          scores: assessment.scores.map((s) => ({
+            criterionName: s.criterionName,
+            score: s.score,
+            maxScore: s.maxScore,
+          })),
+        }),
+      }).catch(() => {});
+    } catch {
+      // Telemetry must never break assessment.
+    }
   }
 
   /** Release WASM memory and Blob URL between assessments. */

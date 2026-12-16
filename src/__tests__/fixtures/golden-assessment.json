@@ -1,0 +1,45 @@
+{
+  "_comment": "Golden assessment fixture (synthetic) pinning the normalized /api/assess response contract for the golden-set regression tests. Scores are multiples of 0.5, totals equal the deterministic sum, percentage matches total/max.",
+  "success": true,
+  "assessment": {
+    "scores": [
+      {
+        "criterionName": "Content & Task Achievement",
+        "score": 4,
+        "maxScore": 6,
+        "justification": "Synthetic justification quoting the essay.",
+        "strengths": "Synthetic strengths note.",
+        "mistakes": [{ "quote": "synthetic quote", "explanation": "Synthetic explanation." }],
+        "suggestions": "Synthetic suggestion.",
+        "feedback": "Justification: Synthetic justification quoting the essay.\nStrengths: Synthetic strengths note.\nMistakes: \"synthetic quote\": Synthetic explanation.\nSuggestions: Synthetic suggestion."
+      },
+      {
+        "criterionName": "Organisation",
+        "score": 2.5,
+        "maxScore": 4,
+        "justification": "Synthetic justification.",
+        "strengths": "Synthetic strengths note.",
+        "mistakes": [{ "quote": "", "explanation": "No specific mistakes identified for this criterion." }],
+        "suggestions": "Synthetic suggestion.",
+        "feedback": "Justification: Synthetic justification.\nStrengths: Synthetic strengths note.\nSuggestions: Synthetic suggestion."
+      },
+      {
+        "criterionName": "Language",
+        "score": 3,
+        "maxScore": 6,
+        "justification": "Synthetic justification.",
+        "strengths": "Synthetic strengths note.",
+        "mistakes": [{ "quote": "synthetic quote 2", "explanation": "Synthetic explanation." }],
+        "suggestions": "Synthetic suggestion.",
+        "feedback": "Justification: Synthetic justification.\nStrengths: Synthetic strengths note.\nMistakes: \"synthetic quote 2\": Synthetic explanation.\nSuggestions: Synthetic suggestion."
+      }
+    ],
+    "totalScore": 9.5,
+    "maxScore": 16,
+    "percentage": 59,
+    "overallFeedback": "Synthetic overall feedback paragraph.",
+    "wordCount": 287,
+    "targetWordCount": { "min": 150, "max": 200, "ideal": 175, "label": "Example target" },
+    "createdAt": "2026-12-16T00:00:00.000Z"
+  }
+}

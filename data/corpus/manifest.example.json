@@ -1,0 +1,29 @@
+{
+  "_comment": "STRUCTURAL EXAMPLE ONLY — the texts below are synthetic placeholders, NOT real benchmark essays. Copy this file to manifest.json and replace entries with real anonymized student work (see README.md for ethics rules).",
+  "version": "0.0.1",
+  "notes": "Example manifest demonstrating the entry shapes: one typed essay with an expert reference score, one scan entry with OCR ground truth.",
+  "entries": [
+    {
+      "id": "EXAMPLE-typed-001",
+      "courseCode": "0230",
+      "text": "Synthetic placeholder text for the example typed entry. Replace with a real anonymized student essay (see data/corpus/README.md). My Family I have a big family. My mother is teacher and my father is engineer. We live in Muscat and we go to the beach in weekend...",
+      "referenceScore": {
+        "score": 7.5,
+        "maxScore": 12,
+        "raterId": "expert-01",
+        "notes": "Marked against the FP0230 official rubric; half marks used."
+      },
+      "repetitions": 3,
+      "notes": "Example only — synthetic text."
+    },
+    {
+      "id": "EXAMPLE-scan-001",
+      "courseCode": "LANC2160",
+      "writingType": "summary",
+      "images": ["scans/EXAMPLE-scan-001-p1.jpg"],
+      "ocrGroundTruth": "ground-truth/EXAMPLE-scan-001.txt",
+      "repetitions": 1,
+      "notes": "Example only — reference the real scan files you add under scans/."
+    }
+  ]
+}

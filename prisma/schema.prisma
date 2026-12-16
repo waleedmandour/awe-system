@@ -130,3 +130,34 @@ model Settings {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 }
+
+// ── Benchmark instrumentation (G1: server-side evaluation logging) ──────────
+// Optional durable mirror of the filesystem eval log (.eval/runs.jsonl,
+// written by src/lib/eval-logger.ts when AWE_EVAL_LOG=1). The default
+// instrumentation is filesystem-only — nothing is written here unless a team
+// adopts DB-backed logging via `npm run db:push`.
+model EvaluationRun {
+  id            String   @id @default(cuid())
+  runId         String   @unique
+  batchId       String?
+  essayId       String?
+  repetition    Int?
+  mode          String   @default("assess") // assess | ocr | local_llm
+  courseCode    String?
+  writingType   String?
+  modelId       String?
+  authMode      String?
+  rubricVersion String?
+  promptHash    String?
+  decoding      String?  // JSON: generation config used
+  latencyMs     Int?
+  promptTokens  Int?
+  outputTokens  Int?
+  totalTokens   Int?
+  consensus     String?  // JSON: per-member consensus results (teacher app)
+  response      String?  // JSON: normalized response payload
+  createdAt     DateTime @default(now())
+
+  @@index([batchId])
+  @@index([essayId])
+}

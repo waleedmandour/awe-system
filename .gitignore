@@ -54,3 +54,5 @@ skills/
 
 # Benchmark evaluation logs (never commit run data)
 .eval/
+# Python bytecode cache
+__pycache__/

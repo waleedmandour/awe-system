@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'crypto';
 import { CLOUD_ASSESSMENT_TIERS, ALLOWED_CLOUD_MODELS, type ModelId } from '@/lib/config';
 import { logEvaluationRun, isEvalLogEnabled } from '@/lib/eval-logger';
 import { RUBRIC_VERSION_ID } from '@/lib/prompt-version';
+import { genaiRequestOptions } from '@/lib/genai-options';
 
 // IMPORTANT: Vercel Hobby plan ($20/mo) allows maxDuration = 60.
 // On the FREE tier, Vercel caps serverless functions at 10 seconds regardless of this setting.
@@ -1222,7 +1223,7 @@ export async function POST(request: NextRequest) {
             ? { thinkingConfig: { thinkingLevel: 'low' } as any }
             : {}),
         },
-      });
+      }, genaiRequestOptions());
 
       for (let rateLimitAttempt = 0; rateLimitAttempt < RATE_LIMIT_RETRIES; rateLimitAttempt++) {
         if (Date.now() > requestDeadline) {

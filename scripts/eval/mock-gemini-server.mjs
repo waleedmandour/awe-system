@@ -78,14 +78,51 @@ function seededScore(seedBase, criterion, callIdx, max) {
   return Math.round(Math.max(0, Math.min(max, raw)) * 2) / 2;
 }
 
+/**
+ * Canonical criteria sets of the AWE apps (prisma of truth: the routes'
+ * FOUNDATION_RUBRICS / CREDIT_CRITERIA). Selected by signature phrases in the
+ * prompt when the responseSchema carries no enum of criterion names.
+ */
+const KNOWN_CRITERIA_SETS = [
+  {
+    test: /Task Response/,
+    criteria: [
+      ['Task Response', 6],
+      ['Coherence and Cohesion', 6],
+      ['Lexical Resource', 6],
+      ['Grammatical Range and Accuracy', 6],
+    ],
+  },
+  {
+    test: /Task Achievement/,
+    criteria: [
+      ['Task Achievement', 5],
+      ['Coherence & Cohesion', 5],
+      ['Lexical Resource', 5],
+      ['Grammatical Range & Accuracy', 5],
+    ],
+  },
+];
+
+function knownCriteriaFromPrompt(prompt) {
+  for (const set of KNOWN_CRITERIA_SETS) {
+    if (set.test.test(prompt)) return set.criteria.map(([name, max]) => ({ name, max }));
+  }
+  return null;
+}
+
 function buildAssessment(body) {
-  const prompt = body?.contents
-    ?.map((c) => (typeof c === 'string' ? c : (c.parts || []).map((p) => p.text || '').join('\n')).join('\n'))
-    .join('\n') || '';
+  const contents = Array.isArray(body?.contents) ? body.contents : [];
+  const prompt = contents
+    .map((c) => (typeof c === 'string' ? c : (c.parts || []).map((p) => p.text || '').join('\n')))
+    .join('\n');
   const genCfg = body?.generationConfig || {};
+  const known = knownCriteriaFromPrompt(prompt);
   const names = criteriaFromSchema(genCfg.responseSchema) ||
-    ['Content & Task Achievement', 'Organisation', 'Language'];
-  const maxima = maximaFromPrompt(prompt, names);
+    (known ? known.map((c) => c.name) : ['Content & Task Achievement', 'Organisation', 'Language']);
+  const maxima = known
+    ? known.map((c) => c.max)
+    : maximaFromPrompt(prompt, names);
   const seedBase = createHash('sha256').update(prompt.slice(0, 4000)).digest('hex').slice(0, 16);
   const callIdx = ++callCounter;
 
@@ -128,34 +165,43 @@ const server = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (c) => (raw += c));
   req.on('end', () => {
-    let body;
     try {
-      body = JSON.parse(raw || '{}');
-    } catch {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: { code: 400, message: 'mock: invalid JSON body' } }));
-      return;
-    }
-    const model = (req.url.match(/models\/([^:]+)/) || [])[1] || 'unknown';
-    const { assessment, usageMeta, callIdx } = buildAssessment(body);
-    const text = JSON.stringify(assessment);
-    console.log(`[mock-gemini #${callIdx}] ${model} ${req.url} → total=${assessment.totalScore} criteria=${assessment.scores.length}`);
+      let body;
+      try {
+        body = JSON.parse(raw || '{}');
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { code: 400, message: 'mock: invalid JSON body' } }));
+        return;
+      }
+      const model = (req.url.match(/models\/([^:]+)/) || [])[1] || 'unknown';
+      const { assessment, usageMeta, callIdx } = buildAssessment(body);
+      const text = JSON.stringify(assessment);
+      console.log(`[mock-gemini #${callIdx}] ${model} ${req.url} → total=${assessment.totalScore} criteria=${assessment.scores.length}`);
 
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
-      candidates: [{
-        content: { parts: [{ text }], role: 'model' },
-        finishReason: 'STOP',
-        index: 0,
-      }],
-      usageMetadata: {
-        promptTokenCount: usageMeta.promptTokenCount,
-        candidatesTokenCount: usageMeta.candidatesTokenCount,
-        totalTokenCount: usageMeta.promptTokenCount + usageMeta.candidatesTokenCount,
-      },
-      modelVersion: model,
-      mock: true,
-    }));
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        candidates: [{
+          content: { parts: [{ text }], role: 'model' },
+          finishReason: 'STOP',
+          index: 0,
+        }],
+        usageMetadata: {
+          promptTokenCount: usageMeta.promptTokenCount,
+          candidatesTokenCount: usageMeta.candidatesTokenCount,
+          totalTokenCount: usageMeta.promptTokenCount + usageMeta.candidatesTokenCount,
+        },
+        modelVersion: model,
+        mock: true,
+      }));
+    } catch (err) {
+      // A malformed request must never kill the mock server.
+      console.error('[mock-gemini] handler error:', err?.message);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { code: 500, message: `mock: ${err?.message}` } }));
+      }
+    }
   });
 });
 

@@ -42,7 +42,7 @@ function argValue(flag, fallback) {
   return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
 }
 const MODE = argv.includes('--ocr') ? 'ocr' : argValue('--mode', 'assess');
-const REPS = Math.max(1, parseInt(argValue('--reps', ''), 10) || 0);
+const REPS = argv.includes('--reps') ? Math.max(1, parseInt(argValue('--reps', ''), 10) || 1) : 0;
 const TAG = (argValue('--tag', '') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
 const RUN_TAG = TAG || new Date().toISOString().replace(/[:.]/g, '-');
 

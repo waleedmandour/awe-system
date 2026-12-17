@@ -96,25 +96,6 @@ export function mtld(tokens: string[]): number {
   }
   const threshold = 0.72;
   let factors = 0;
-  let run = (factorsRun: string[]) => {
-    if (factorsRun.length === 0) return 0;
-    const ttrRun = new Set(factorsRun).size / factorsRun.length;
-    if (ttrRun <= threshold) return 1;
-    // Partial factor via linear interpolation.
-    let lo = 0;
-    const seen = new Set<string>();
-    for (let i = 0; i < factorsRun.length; i += 1) {
-      seen.add(factorsRun[i]);
-      const t = seen.size / (i + 1);
-      if (t <= threshold) {
-        lo = i + 1;
-        break;
-      }
-    }
-    if (lo === 0) return 0;
-    const partialTtr = new Set(factorsRun.slice(0, lo)).size / lo;
-    return 1 - (partialTtr - threshold) / (1 - threshold);
-  };
   // Forward pass
   const forward: string[] = [];
   for (const t of tokens) {

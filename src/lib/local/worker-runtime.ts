@@ -72,11 +72,14 @@ export class WorkerBackedRuntime implements PipelineRuntime {
       this.worker.addEventListener('message', (event: MessageEvent<WorkerMsg>) => this.onMessage(event.data));
     }
     this.ready = new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Worker init timed out after 120 s.')), 120_000);
       const onReady = (msg: WorkerMsg) => {
         if (msg.type === 'ready') {
+          clearTimeout(timeout);
           this.worker?.removeEventListener('message', onReadyHandler as EventListener);
           resolve();
         } else if (msg.type === 'error') {
+          clearTimeout(timeout);
           this.worker?.removeEventListener('message', onReadyHandler as EventListener);
           reject(new Error(msg.message ?? 'Worker init failed'));
         }
@@ -89,7 +92,6 @@ export class WorkerBackedRuntime implements PipelineRuntime {
         runtime: { wasmBase: MEDIAPIPE_WASM_BASE, version: MEDIAPIPE_TASKS_GENAI_VERSION },
         decoding: this.decoding,
       });
-      setTimeout(() => reject(new Error('Worker init timed out after 120 s.')), 120_000);
     });
     await this.ready;
   }

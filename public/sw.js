@@ -1,13 +1,29 @@
 // AWE System Service Worker
-// Version 1.1.0
+// Version 1.2.0
 
 const CACHE_NAME = 'awe-system-v2';
 const STATIC_CACHE = 'awe-static-v2';
 const DYNAMIC_CACHE = 'awe-dynamic-v2';
+const RUNTIME_CACHE = 'awe-runtime-v1';
 
 // Never cache responses larger than this (64 MB). On-device LLM models are
-// 0.5–1.6 GB downloads that must never enter Cache Storage.
+// 0.5–1.6 GB downloads that must never enter Cache Storage (they live in
+// IndexedDB via the ModelDownloader).
 const MAX_CACHEABLE_BYTES = 64 * 1024 * 1024;
+
+// Version-pinned runtime assets (spec L2/L8: offline cold start). The
+// MediaPipe WASM/JS runtime is immutable for a given package version, so a
+// cache-first strategy is safe and fixes the audit's V7 finding ("works
+// offline" unverified because cross-origin WASM was never cached). Model
+// WEIGHTS are intentionally NOT cached here (IndexedDB, too large).
+const PINNED_RUNTIME_ORIGINS = ['https://cdn.jsdelivr.net', 'https://unpkg.com'];
+function isPinnedRuntimeAsset(url) {
+  if (!PINNED_RUNTIME_ORIGINS.includes(url.origin)) return false;
+  return (
+    url.pathname.includes('/@mediapipe/tasks-genai@') &&
+    (url.pathname.includes('/wasm/') || url.pathname.includes('/+esm') || url.pathname.includes('genai_bundle.mjs'))
+  );
+}
 
 function isCacheable(response) {
   if (response.status !== 200) return false;
@@ -46,7 +62,7 @@ self.addEventListener('activate', (event) => {
       .then((cacheNames) => {
         return Promise.all(
           cacheNames
-            .filter((name) => name !== STATIC_CACHE && name !== DYNAMIC_CACHE)
+            .filter((name) => name !== STATIC_CACHE && name !== DYNAMIC_CACHE && name !== RUNTIME_CACHE)
             .map((name) => {
               console.log('[Service Worker] Deleting old cache:', name);
               return caches.delete(name);
@@ -72,10 +88,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Pass cross-origin requests through untouched. This covers the on-device
-  // model downloads from huggingface.co — cloning a 0.5–1.6 GB response into
-  // Cache Storage crashes mobile tabs and wastes the storage quota.
+  // Pass most cross-origin requests through untouched. Model downloads from
+  // huggingface.co must NOT be cloned into Cache Storage (0.5–1.6 GB would
+  // crash mobile tabs and waste the storage quota).
+  // EXCEPTION: version-pinned runtime assets (MediaPipe WASM/JS) are served
+  // cache-first from RUNTIME_CACHE so on-device assessment can cold-start in
+  // airplane mode (spec L8, fixes audit V7).
   if (url.origin !== self.location.origin) {
+    if (isPinnedRuntimeAsset(url)) {
+      event.respondWith(
+        caches.open(RUNTIME_CACHE).then(async (cache) => {
+          const cached = await cache.match(request);
+          if (cached) return cached;
+          const response = await fetch(request);
+          if (response.ok && isCacheable(response)) {
+            await cache.put(request, response.clone());
+          }
+          return response;
+        })
+      );
+    }
     return;
   }
 

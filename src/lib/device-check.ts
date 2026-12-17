@@ -29,6 +29,8 @@ export interface DeviceCheckInput {
   memoryGB?: number | null;
   /** Size in bytes of the model the user wants to run. Null when unknown. */
   modelBytes?: number | null;
+  /** WebGPU availability (navigator.gpu probe). Null when unknown. */
+  webgpuSupported?: boolean | null;
 }
 
 /** Models at or above this size are considered "large" for phone hardware. */
@@ -53,6 +55,7 @@ export function computeDeviceWarnings(input: DeviceCheckInput): string[] {
     cores,
     memoryGB,
     modelBytes,
+    webgpuSupported,
   } = input;
 
   // ── Battery ────────────────────────────────────────────────────────────
@@ -87,6 +90,18 @@ export function computeDeviceWarnings(input: DeviceCheckInput): string[] {
     );
   }
 
+  // ── WebGPU (spec §10.1 / V6 fix) ────────────────────────────────────────
+  // Safari exposes navigator.gpu from iOS 26; Android Chrome has shipped it
+  // for a long time. WebGPU is required by the bake-off candidate runtimes
+  // (WebLLM, wllama) and by future LiteRT-LM web builds; the current
+  // MediaPipe runtime works via WASM/WebGL without it, so this is an
+  // informational warning, not a blocker.
+  if (webgpuSupported === false && typeof modelBytes === 'number' && modelBytes > 0) {
+    warnings.push(
+      'This browser does not expose WebGPU, so newer on-device runtimes are unavailable and the current WebAssembly path may be slower. On iPhone, updating to iOS 26 or later enables WebGPU in Safari.'
+    );
+  }
+
   return warnings;
 }
 
@@ -95,20 +110,30 @@ export interface DeviceReadiness {
   warnings: string[];
   /** True when the browser exposed the Battery Status API. */
   batterySupported: boolean;
+  /** True when navigator.gpu is available (null: unknown). */
+  webgpuSupported: boolean | null;
+  /** Spec L3 device class estimate from reported memory (null: unknown). */
+  deviceClass: 'S' | 'M' | 'L' | null;
 }
 
 /**
- * Browser wrapper: gather battery/hardware info and compute warnings for the
- * given model size. Safe on every browser — missing APIs are simply skipped.
+ * Browser wrapper: gather battery/hardware/WebGPU info and compute warnings
+ * for the given model size. Safe on every browser — missing APIs are simply
+ * skipped. `probeAdapter` controls whether a real GPU adapter request is made
+ * (a few milliseconds); pass false in tests.
  */
-export async function checkDeviceReadiness(modelBytes?: number | null): Promise<DeviceReadiness> {
+export async function checkDeviceReadiness(
+  modelBytes?: number | null,
+  probeAdapter = true
+): Promise<DeviceReadiness> {
   if (typeof navigator === 'undefined') {
-    return { warnings: [], batterySupported: false };
+    return { warnings: [], batterySupported: false, webgpuSupported: null, deviceClass: null };
   }
 
   const nav = navigator as Navigator & {
     getBattery?: () => Promise<{ level: number; charging: boolean }>;
     deviceMemory?: number;
+    gpu?: { requestAdapter?: () => Promise<unknown> };
   };
 
   let batteryLevel: number | null = null;
@@ -126,14 +151,41 @@ export async function checkDeviceReadiness(modelBytes?: number | null): Promise<
     // Battery info refused/unavailable — skip that check.
   }
 
+  // WebGPU probe: presence of navigator.gpu first; when probing is allowed,
+  // verify an adapter can actually be created (headless/crippled GPUs exist).
+  let webgpuSupported: boolean | null = null;
+  if (typeof nav.gpu !== 'undefined') {
+    webgpuSupported = true;
+    if (probeAdapter && typeof nav.gpu?.requestAdapter === 'function') {
+      try {
+        const adapter = await nav.gpu.requestAdapter();
+        webgpuSupported = adapter != null;
+      } catch {
+        webgpuSupported = false;
+      }
+    }
+  } else {
+    webgpuSupported = false;
+  }
+
+  // Device class estimate (spec §10.4): memory is MEASURED where available
+  // (navigator.deviceMemory is Chromium-only; iOS never exposes it, so the
+  // class stays null there — the spike harness measures the real limits).
+  const deviceMemoryGB = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : null;
+  let deviceClass: 'S' | 'M' | 'L' | null = null;
+  if (deviceMemoryGB != null && deviceMemoryGB > 0) {
+    deviceClass = deviceMemoryGB >= 7 ? 'L' : deviceMemoryGB >= 5 ? 'M' : 'S';
+  }
+
   const warnings = computeDeviceWarnings({
     batteryLevel,
     batteryCharging,
     batterySupported,
     cores: typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : null,
-    memoryGB: typeof nav.deviceMemory === 'number' ? nav.deviceMemory : null,
+    memoryGB: deviceMemoryGB,
     modelBytes: modelBytes ?? null,
+    webgpuSupported,
   });
 
-  return { warnings, batterySupported };
+  return { warnings, batterySupported, webgpuSupported, deviceClass };
 }

@@ -24,6 +24,7 @@
 
 import { openDB, type IDBPDatabase } from 'idb';
 import { getLocalModel, type LocalModelOption } from '@/lib/config';
+import { createSha256 } from '@/lib/local/sha256';
 
 const DB_NAME = 'awe-models';
 const DB_VERSION = 2;
@@ -38,6 +39,8 @@ export interface StoredModelMeta {
   name: string;
   sizeBytes: number;
   downloadedAt: number;
+  /** SHA-256 of the stored file when a pinned hash existed in the catalogue. */
+  sha256?: string;
 }
 
 export interface DownloadProgress {
@@ -56,6 +59,8 @@ interface StoredModelMetaRecord {
   downloadedAt: number;
   /** True for the chunked layout (DB v2+). Absent on legacy v1 records. */
   chunked?: boolean;
+  /** SHA-256 when a pinned hash existed in the catalogue at download time. */
+  sha256?: string;
   /** Legacy v1 layout: the whole file in one record. Only read, never written. */
   data?: ArrayBuffer;
 }
@@ -160,11 +165,19 @@ export class ModelDownloader {
     const totalBytes = Number(response.headers.get('content-length')) || catalogModel?.sizeBytes || 0;
     const db = await this.initDB();
     const reader = response.body?.getReader();
+    // Incremental integrity hash (spec §10.2-6): computed as bytes arrive, so
+    // no second 0.5–1.6 GB read pass is needed. Verification happens against
+    // the catalogue's pinned `sha256` (null = unpinned — recorded in meta so
+    // the supervisor can pin hashes per source later).
+    const hasher = createSha256();
 
     try {
       if (!reader) {
         // No streaming support (very old browsers) — single-buffer fallback.
         const data = new Uint8Array(await response.arrayBuffer());
+        hasher.update(data);
+        const digest = hasher.hex();
+        await this.enforceIntegrity(catalogModel, digest, data.byteLength);
         await db.put(CHUNK_STORE, {
           id: chunkKeyFor(modelId, 0),
           modelId,
@@ -172,7 +185,7 @@ export class ModelDownloader {
           data,
         } satisfies StoredModelChunkRecord);
         onProgress?.({ modelId, percent: 100, receivedBytes: data.byteLength, totalBytes: data.byteLength });
-        return await this.writeMeta(db, modelId, catalogModel, data.byteLength, false);
+        return await this.writeMeta(db, modelId, catalogModel, data.byteLength, false, digest);
       }
 
       // Streaming path — flush into IndexedDB every CHUNK_SIZE bytes.
@@ -205,6 +218,7 @@ export class ModelDownloader {
         const { done, value } = await reader.read();
         if (done) break;
         if (!value) continue;
+        hasher.update(value);
         // Flush BEFORE crossing the boundary so a stored chunk never exceeds
         // CHUNK_SIZE (real fetch streams deliver values far smaller than 8 MB).
         if (stagingBytes > 0 && stagingBytes + value.byteLength > CHUNK_SIZE) {
@@ -224,7 +238,9 @@ export class ModelDownloader {
       }
       await flush();
 
-      return await this.writeMeta(db, modelId, catalogModel, receivedBytes, true);
+      const digest = hasher.hex();
+      await this.enforceIntegrity(catalogModel, digest, receivedBytes);
+      return await this.writeMeta(db, modelId, catalogModel, receivedBytes, true, digest);
     } catch (err) {
       // A failed/partial download must not leave orphan chunk records behind
       // (they would silently eat the device's storage quota).
@@ -235,12 +251,39 @@ export class ModelDownloader {
     }
   }
 
+  /**
+   * Enforce catalogue integrity when a hash is pinned. A mismatch must not
+   * leave the corrupt file stored (the caller's catch purges chunks), and the
+   * error message tells the user exactly what happened.
+   */
+  private async enforceIntegrity(
+    catalogModel: LocalModelOption | undefined,
+    digest: string,
+    receivedBytes: number
+  ): Promise<void> {
+    const expectedHash = catalogModel?.sha256;
+    if (expectedHash && expectedHash !== digest) {
+      throw new Error(
+        `Integrity check failed for ${catalogModel?.name ?? 'model'}: expected SHA-256 ${expectedHash.slice(0, 12)}… but downloaded file hashes to ${digest.slice(0, 12)}… The download was discarded. If you host weights yourself, update the catalogue's sha256 field.`
+      );
+    }
+    // Size sanity: only enforced when a hash is pinned (fallback mirrors may
+    // legitimately serve a different conversion of the same model — see
+    // benchmark/PATHS.md §4.3).
+    if (expectedHash && catalogModel?.sizeBytes && Math.abs(receivedBytes - catalogModel.sizeBytes) / catalogModel.sizeBytes > 0.01) {
+      throw new Error(
+        `Integrity check failed for ${catalogModel?.name ?? 'model'}: received ${receivedBytes} bytes but the catalogue expects ${catalogModel.sizeBytes}. The download was discarded.`
+      );
+    }
+  }
+
   private async writeMeta(
     db: IDBPDatabase,
     modelId: string,
     catalogModel: LocalModelOption | undefined,
     sizeBytes: number,
-    chunked: boolean
+    chunked: boolean,
+    sha256?: string
   ): Promise<StoredModelMeta> {
     const meta: StoredModelMetaRecord = {
       id: modelId,
@@ -248,9 +291,16 @@ export class ModelDownloader {
       sizeBytes,
       downloadedAt: Date.now(),
       chunked,
+      ...(sha256 ? { sha256 } : {}),
     };
     await db.put(META_STORE, meta);
-    return { id: meta.id, name: meta.name, sizeBytes: meta.sizeBytes, downloadedAt: meta.downloadedAt };
+    return {
+      id: meta.id,
+      name: meta.name,
+      sizeBytes: meta.sizeBytes,
+      downloadedAt: meta.downloadedAt,
+      ...(sha256 ? { sha256 } : {}),
+    };
   }
 
   /** Delete every chunk record belonging to one model. */

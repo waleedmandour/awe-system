@@ -7,8 +7,11 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
 import { recalculateScores } from '@/lib/scoring-utils';
-import { getSharedLocalLLM, resolveLocalAssessmentContext } from '@/lib/local-llm-service';
+import { resolveLocalAssessmentContext } from '@/lib/local-llm-service';
 import { ModelDownloader } from '@/lib/model-downloader';
+import { getLocalModel } from '@/lib/config';
+import { runLocalPipeline } from '@/lib/local/pipeline';
+import { createInitializedLocalRuntime } from '@/lib/local/worker-runtime';
 import {
   FileText,
   CheckCircle,
@@ -61,6 +64,7 @@ const AssessmentScreen = ({ onComplete }: { onComplete: (assessment: Assessment)
   const [progress, setProgress] = useState(0);
   const [currentPhase, setCurrentPhase] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [localFailure, setLocalFailure] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [retryCountdown, setRetryCountdown] = useState(0);
   const { toast } = useToast();
@@ -80,62 +84,10 @@ const AssessmentScreen = ({ onComplete }: { onComplete: (assessment: Assessment)
     { text: 'Generating feedback', icon: MessageSquare },
   ];
 
-  // Core assessment function — callable multiple times for auto-retry
-  const performAssessment = useCallback(async () => {
-    // Cancel any in-flight request
-    if (abortRef.current) {
-      abortRef.current.abort();
-    }
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    // Clear error/retry state for fresh attempt
-    setError(null);
-    setRetryCountdown(0);
-    setProgress(0);
-    setCurrentPhase(0);
-
+  // Cloud assessment path (consent-gated when local mode failed, default
+  // path otherwise). Errors land in the same retry UI as before.
+  const performCloudAssessment = useCallback(async (controller: AbortController) => {
     try {
-      // ── Local-first assessment (on-device, works offline, fully private) ──
-      // When enabled in Settings, the essay is scored on-device with the
-      // downloaded local model. Any failure automatically falls through to
-      // the cloud path below, so the existing cloud behavior is preserved.
-      if (useLocalAssessment && preferredLocalModelId) {
-        try {
-          const downloader = new ModelDownloader();
-          if (!(await downloader.hasModel(preferredLocalModelId))) {
-            throw new Error('Local model is not downloaded. Falling back to cloud.');
-          }
-
-          const { criteria, options } = await resolveLocalAssessmentContext({
-            courseCode: selectedCourse?.code,
-            writingType: selectedWritingType || undefined,
-            sourceTextId: selectedSourceTextId || undefined,
-            topic: writingPrompt || null,
-          });
-
-          const localLLM = await getSharedLocalLLM(preferredLocalModelId);
-          const localAssessment = await localLLM.assessEssay(extractedText, criteria, options);
-
-          // Guard against aborts/duplicates before committing the result.
-          if (controller.signal.aborted) return;
-          if (completedRef.current) return;
-          completedRef.current = true;
-
-          setProgress(100);
-          setTimeout(() => onCompleteRef.current(recalculateScores(localAssessment)), 500);
-          return;
-        } catch (localErr) {
-          if (localErr instanceof DOMException && localErr.name === 'AbortError') return;
-          if (controller.signal.aborted) return;
-          console.warn('Local assessment failed — falling back to cloud.', localErr);
-          toast({
-            title: 'On-device model failed',
-            description: 'Falling back to cloud assessment…',
-          });
-        }
-      }
-
       const response = await fetch('/api/assess', {
         method: 'POST',
         headers: {
@@ -218,7 +170,111 @@ const AssessmentScreen = ({ onComplete }: { onComplete: (assessment: Assessment)
         variant: 'destructive',
       });
     }
-  }, [extractedText, selectedCourse, geminiApiKey, assessmentApiKey, selectedExamType, writingPrompt, selectedSourceTextId, useLocalAssessment, preferredLocalModelId, preferredCloudModelId, toast]);
+  }, [extractedText, selectedCourse, geminiApiKey, assessmentApiKey, selectedExamType, writingPrompt, selectedSourceTextId, preferredCloudModelId, toast]);
+
+  // Core assessment function — callable multiple times for auto-retry.
+  // Local (on-device) mode: failures STOP with a typed error and require
+  // explicit student consent before any cloud call (no silent fallback).
+  const performAssessment = useCallback(async () => {
+    // Cancel any in-flight request
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    // Clear error/retry state for fresh attempt
+    setError(null);
+    setLocalFailure(null);
+    setRetryCountdown(0);
+    setProgress(0);
+    setCurrentPhase(0);
+
+    try {
+      // ── Local-first assessment (on-device, works offline, fully private) ──
+      if (useLocalAssessment && preferredLocalModelId) {
+        let runtime: Awaited<ReturnType<typeof createInitializedLocalRuntime>> | null = null;
+        try {
+          const model = getLocalModel(preferredLocalModelId);
+          const downloader = new ModelDownloader();
+          if (!(await downloader.hasModel(preferredLocalModelId))) {
+            throw new Error('Local model is not downloaded. Download it in Settings → AI Model, or consent to cloud assessment below.');
+          }
+
+          const { criteria, options } = await resolveLocalAssessmentContext({
+            courseCode: selectedCourse?.code,
+            writingType: selectedWritingType || undefined,
+            sourceTextId: selectedSourceTextId || undefined,
+            topic: writingPrompt || null,
+          });
+
+          runtime = await createInitializedLocalRuntime(preferredLocalModelId);
+          const { assessment: localAssessment, contract } = await runLocalPipeline(
+            extractedText,
+            criteria,
+            {
+              ...options,
+              modelId: preferredLocalModelId,
+              modelSha256: model?.sha256 ?? null,
+              chatTemplate: model?.chatTemplate ?? 'none',
+              runtimeId: runtime.id,
+              runtimeVersion: runtime.version,
+              maxTokens: model?.maxTokens ?? null,
+            },
+            runtime
+          );
+
+          // Guard against aborts/duplicates before committing the result.
+          if (controller.signal.aborted) return;
+          if (completedRef.current) return;
+          completedRef.current = true;
+
+          setProgress(100);
+          const enriched = recalculateScores(localAssessment);
+          enriched.localProvenance = contract;
+          setTimeout(() => onCompleteRef.current(enriched), 500);
+          return;
+        } catch (localErr) {
+          if (localErr instanceof DOMException && localErr.name === 'AbortError') return;
+          if (controller.signal.aborted) return;
+          completedRef.current = true; // stop the auto-retry machinery
+          console.warn('Local assessment failed.', localErr);
+          const message = localErr instanceof Error ? localErr.message : 'On-device assessment failed.';
+          setError(message);
+          setLocalFailure(message);
+          toast({
+            title: 'On-device assessment failed',
+            description: 'Nothing was sent to the cloud. Review the error, or explicitly consent below to use the cloud instead.',
+            variant: 'destructive',
+          });
+          return;
+        } finally {
+          runtime?.dispose();
+        }
+      }
+
+      await performCloudAssessment(controller);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (completedRef.current) return;
+      const errorMsg = err instanceof Error ? err.message : 'Failed to assess essay';
+      console.error('Assessment error:', err);
+      setError(errorMsg);
+    }
+  }, [extractedText, selectedCourse, geminiApiKey, assessmentApiKey, selectedExamType, writingPrompt, selectedSourceTextId, useLocalAssessment, preferredLocalModelId, preferredCloudModelId, performCloudAssessment, toast]);
+
+  // Explicit consent path: the student chose cloud assessment after a local
+  // failure. This is the ONLY way a locally-enabled essay reaches the cloud
+  // without the student tapping this button (benchmark spec invariant §10.2-7).
+  const consentCloud = useCallback(() => {
+    setLocalFailure(null);
+    setError(null);
+    setProgress(0);
+    completedRef.current = false;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    void performCloudAssessment(controller);
+  }, [performCloudAssessment]);
 
   // Initial mount — start first assessment
   useEffect(() => {

@@ -68,6 +68,9 @@ export const CLOUD_OCR_TIERS: ModelId[] = [MODEL_CONFIG.current, MODEL_CONFIG.fa
 
 // ─── Local (on-device) LLMs ──────────────────────────────────────────────────
 
+export type ChatTemplateId = 'gemma' | 'qwen' | 'chatml' | 'none';
+export type DeviceClass = 'S' | 'M' | 'L';
+
 export interface LocalModelOption {
   id: string;
   name: string;
@@ -91,6 +94,35 @@ export interface LocalModelOption {
   verified: boolean;
   /** Show an "Experimental" badge in the UI. */
   experimental?: boolean;
+  /**
+   * Expected SHA-256 of the weight file. When set, the downloader verifies the
+   * stream incrementally and DELETES a mismatching download. `null` means
+   * "not yet pinned" — the supervisor or a SQU-hosted mirror must supply the
+   * hash before Arm L benchmarking (spec §10.2-6); the integrity machinery is
+   * active either way.
+   */
+  sha256?: string | null;
+  /**
+   * Chat template applied to prompts for this model (spec §10.2-4). Small
+   * instruct models degrade silently without their trained turn markers.
+   */
+  chatTemplate: ChatTemplateId;
+  /**
+   * Total token budget the runtime is configured with. MUST NOT exceed the
+   * bundle's compiled KV cache: the `ekv1280` litert-community conversions
+   * carry a 1,280-token cache, so requesting more silently degrades. The
+   * audit's global `maxTokens: 2048` exceeded this (V9).
+   */
+  maxTokens: number;
+  /**
+   * Device class from the spec's L3 model selection: S = iPhone-13-viable
+   * (≤0.6 GB), M = 0.6–1.2 GB, L = ≥1.5 GB / Pro devices only.
+   */
+  deviceClass: DeviceClass;
+  /** Provenance of the download source (spec §10.2-6: prefer first-party). */
+  sourceType: 'official' | 'third-party-mirror' | 'self-hosted';
+  /** Runtime this bundle targets (default: the pinned MediaPipe runtime). */
+  runtimeId?: string;
 }
 
 /**
@@ -129,6 +161,11 @@ export const LOCAL_MODELS: LocalModelOption[] = [
       'https://huggingface.co/AfiOne/gemma3-1b-it-int4.task/resolve/main/gemma3-1b-it-int4.task',
     ],
     verified: true,
+    sha256: null,
+    chatTemplate: 'gemma',
+    maxTokens: 2048,
+    deviceClass: 'S',
+    sourceType: 'third-party-mirror',
   },
   {
     id: 'qwen-2.5-0.5b',
@@ -141,6 +178,11 @@ export const LOCAL_MODELS: LocalModelOption[] = [
     downloadUrl:
       'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
     verified: true,
+    sha256: null,
+    chatTemplate: 'qwen',
+    maxTokens: 1280,
+    deviceClass: 'S',
+    sourceType: 'official',
   },
   {
     id: 'qwen-2.5-1.5b',
@@ -153,6 +195,11 @@ export const LOCAL_MODELS: LocalModelOption[] = [
     downloadUrl:
       'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
     verified: true,
+    sha256: null,
+    chatTemplate: 'qwen',
+    maxTokens: 1280,
+    deviceClass: 'L',
+    sourceType: 'official',
   },
   {
     id: 'tinyllama-1.1b',
@@ -166,6 +213,11 @@ export const LOCAL_MODELS: LocalModelOption[] = [
       'https://huggingface.co/litert-community/TinyLlama-1.1B-Chat-v1.0/resolve/main/TinyLlama-1.1B-Chat-v1.0_multi-prefill-seq_q8_ekv1280.task',
     verified: false,
     experimental: true,
+    sha256: null,
+    chatTemplate: 'chatml',
+    maxTokens: 1280,
+    deviceClass: 'M',
+    sourceType: 'official',
   },
 ];
 

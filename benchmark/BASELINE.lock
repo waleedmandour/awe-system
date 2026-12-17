@@ -2,10 +2,10 @@
   "$id": "awe-baseline-lock",
   "description": "Stage A1 baseline lock (see benchmark/PATHS.md). Regenerated only at campaign start; CI never rewrites it.",
   "repo": "https://***@github.com/waleedmandour/awe-system",
-  "commit": "6c0a6a4e5e5f9cff3ad78a687ae6fd8b3a178206",
+  "commit": "b70a7dd0597dc3acbf496abc766472f60c3b8aaa",
   "branch": "main",
-  "dirty": true,
-  "createdAt": "2026-12-17T20:49:06.746Z",
+  "dirty": false,
+  "createdAt": "2026-12-17T20:53:27.037Z",
   "environment": {
     "node": "v24.23.0",
     "npm": "11.21.3",

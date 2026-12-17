@@ -35,6 +35,12 @@ export interface Assessment {
   wordCount?: number;
   targetWordCount?: { min: number; max: number; ideal: number } | null;
   createdAt: string;
+  /**
+   * Full Arm L scoring-contract record for on-device assessments (tier,
+   * model integrity hash, runtime, decoding, evidence verification, gate
+   * decisions). Unknown-shaped by design — see src/lib/local/contract.ts.
+   */
+  localProvenance?: unknown;
 }
 
 export interface Essay {

@@ -1,0 +1,377 @@
+{
+  "$id": "awe-rubrics-snapshot",
+  "description": "Stage A4 rubric snapshot: criteria names, max scores and descriptor counts extracted mechanically from the two sources of truth. Regenerate with scripts/eval/extract-rubrics.mjs whenever rubric code changes; CI cross-checks it.",
+  "generatedAt": "2026-12-17",
+  "sources": {
+    "server": "src/app/api/assess/route.ts",
+    "local": "src/lib/local-llm-service.ts"
+  },
+  "serverFamilies": {
+    "FOUNDATION_RUBRICS": {
+      "criteria": [
+        {
+          "name": "Task Response",
+          "maxScore": 6
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 6
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 6
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 6
+        }
+      ],
+      "bandDescriptorCount": 28
+    },
+    "FOUNDATION_SUMMARY_RUBRICS": {
+      "criteria": [
+        {
+          "name": "Task Achievement",
+          "maxScore": 6
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 6
+        },
+        {
+          "name": "Language",
+          "maxScore": 6
+        }
+      ],
+      "bandDescriptorCount": 15
+    },
+    "CREDIT_CRITERIA": {
+      "criteria": [
+        {
+          "name": "Task Achievement",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence & Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammatical Range & Accuracy",
+          "maxScore": 5
+        }
+      ],
+      "bandDescriptorCount": 0
+    },
+    "SUMMARY_CRITERIA": {
+      "criteria": [
+        {
+          "name": "Task Achievement",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammar & Accuracy",
+          "maxScore": 5
+        }
+      ],
+      "bandDescriptorCount": 0
+    },
+    "SUMMARY_RUBRICS": {
+      "criteria": [
+        {
+          "name": "Task Achievement",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammar & Accuracy",
+          "maxScore": 5
+        }
+      ],
+      "bandDescriptorCount": 24
+    },
+    "SYNTHESIS_CRITERIA": {
+      "criteria": [
+        {
+          "name": "Task Achievement",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 5
+        }
+      ],
+      "bandDescriptorCount": 0
+    },
+    "SYNTHESIS_RUBRICS": {
+      "criteria": [
+        {
+          "name": "Task Achievement",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 5
+        }
+      ],
+      "bandDescriptorCount": 20
+    },
+    "FP0560_SYNTHESIS_CRITERIA": {
+      "criteria": [
+        {
+          "name": "Task Response",
+          "maxScore": 6
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 6
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 6
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 6
+        }
+      ],
+      "bandDescriptorCount": 0
+    },
+    "FP0560_SYNTHESIS_RUBRICS": {
+      "criteria": [
+        {
+          "name": "Task Response",
+          "maxScore": 6
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 6
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 6
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 6
+        }
+      ],
+      "bandDescriptorCount": 20
+    },
+    "LANC2146_CRITERIA": {
+      "criteria": [
+        {
+          "name": "Task Response",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        }
+      ],
+      "bandDescriptorCount": 0
+    },
+    "LANC2146_RUBRICS": {
+      "criteria": [
+        {
+          "name": "Task Response",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        }
+      ],
+      "bandDescriptorCount": 20
+    }
+  },
+  "localFamilies": {
+    "foundation": {
+      "criteria": [
+        {
+          "name": "Task Response",
+          "maxScore": 6
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 6
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 6
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 6
+        }
+      ]
+    },
+    "fp0560Synthesis": {
+      "criteria": [
+        {
+          "name": "Task Response",
+          "maxScore": 6
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 6
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 6
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 6
+        }
+      ]
+    },
+    "fp0560Summary": {
+      "criteria": [
+        {
+          "name": "Task Achievement",
+          "maxScore": 6
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 6
+        },
+        {
+          "name": "Language",
+          "maxScore": 6
+        }
+      ]
+    },
+    "summary": {
+      "criteria": [
+        {
+          "name": "Task Achievement",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammar & Accuracy",
+          "maxScore": 5
+        }
+      ]
+    },
+    "synthesis": {
+      "criteria": [
+        {
+          "name": "Task Achievement",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 5
+        }
+      ]
+    },
+    "lanc2146": {
+      "criteria": [
+        {
+          "name": "Task Response",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence and Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammatical Range and Accuracy",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        }
+      ]
+    },
+    "credit": {
+      "criteria": [
+        {
+          "name": "Task Achievement",
+          "maxScore": 5
+        },
+        {
+          "name": "Coherence & Cohesion",
+          "maxScore": 5
+        },
+        {
+          "name": "Lexical Resource",
+          "maxScore": 5
+        },
+        {
+          "name": "Grammatical Range & Accuracy",
+          "maxScore": 5
+        }
+      ]
+    }
+  },
+  "sha256": "9c8ac983b3de86c5080ee1567302944949b5dd489080829c3b5650f2c67121c0"
+}

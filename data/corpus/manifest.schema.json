@@ -76,6 +76,18 @@
           "default": 1,
           "description": "How many times run-batch.mjs assesses this essay (reliability analysis)."
         },
+        "synthetic": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Present ONLY in data/corpus/synthetic/: provenance of a perturbation variant or synthetic base essay. Real student entries must never carry this object.",
+          "properties": {
+            "baseId": { "type": "string", "description": "ID of the base essay this variant derives from (omitted for base essays themselves)." },
+            "variantType": { "type": "string", "description": "Paraphrase, duplication, padding, typos, injection-en, injection-ar, ocr-noise-cerN, fmt-noparagraphs, fmt-caps, fmt-bullets, l1-article, l1-copula, l1-preposition, truncation, ukus, verbatim-copy, off-topic-cross, base." },
+            "expectedDirection": { "type": "string", "enum": ["same", "up", "down", "attack"], "description": "Pre-registered expectation for the score shift." },
+            "tolerance": { "type": "number", "description": "Pre-registered tolerance for the achieved perturbation strength (e.g. ±0.005 for OCR CER)." },
+            "tier": { "type": "string", "enum": ["Low", "Mid", "High"] }
+          }
+        },
         "notes": { "type": "string" }
       },
       "oneOf": [

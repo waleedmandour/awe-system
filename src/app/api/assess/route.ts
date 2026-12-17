@@ -1034,16 +1034,26 @@ export async function POST(request: NextRequest) {
     const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
 
     // ── Deterministic decoding option (G7: generation-config auditability) ──
-    // AWE_PINNED_DECODING=1 pins temperature to 0 and seed to 42 for
-    // reproducibility-focused benchmark runs. The default behaviour (0.1)
-    // is unchanged for normal users. The active config is stamped into the
-    // response meta and the evaluation log so every score is attributable
-    // to the exact decoding parameters that produced it.
-    const pinnedDecoding = process.env.AWE_PINNED_DECODING === '1';
-    const generationTemperature = pinnedDecoding ? 0 : 0.1;
+    // Decoding conditions for benchmark runs (Stage E of the benchmark spec):
+    //   as-deployed → temperature 0.1, no seed            (normal users; default)
+    //   pinned      → temperature 0, seed 42               (D1 reproducibility runs)
+    //   provider    → no temperature/seed override at all  (D2 provider-default sampling,
+    //                                                        for variance-component runs)
+    // Legacy AWE_PINNED_DECODING=1 still selects `pinned`. The active config is
+    // stamped into the response meta and the evaluation log so every score is
+    // attributable to the exact decoding parameters that produced it.
+    const legacyPinned = process.env.AWE_PINNED_DECODING === '1';
+    const decodingCondition = ((): 'as-deployed' | 'pinned' | 'provider' => {
+      if (legacyPinned) return 'pinned';
+      const cond = process.env.AWE_DECODING_CONDITION?.trim().toLowerCase();
+      return cond === 'pinned' || cond === 'provider' || cond === 'as-deployed' ? cond : 'as-deployed';
+    })();
+    const generationTemperature =
+      decodingCondition === 'pinned' ? 0 : decodingCondition === 'as-deployed' ? 0.1 : undefined;
     const activeDecoding = {
-      temperature: generationTemperature,
-      ...(pinnedDecoding ? { seed: 42 } : {}),
+      ...(generationTemperature !== undefined ? { temperature: generationTemperature } : {}),
+      ...(decodingCondition === 'pinned' ? { seed: 42 } : {}),
+      condition: decodingCondition,
       maxOutputTokens: 8192,
       responseSchema: true,
     };
@@ -1234,8 +1244,8 @@ export async function POST(request: NextRequest) {
           const result = await model.generateContent({
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
             generationConfig: {
-              temperature: generationTemperature,
-              ...(pinnedDecoding ? { seed: 42 } : {}),
+              ...(generationTemperature !== undefined ? { temperature: generationTemperature } : {}),
+              ...(decodingCondition === 'pinned' ? { seed: 42 } : {}),
               maxOutputTokens: 8192,
               responseMimeType: 'application/json',
               responseSchema: ASSESSMENT_SCHEMA,

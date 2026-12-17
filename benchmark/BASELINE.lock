@@ -1,0 +1,24 @@
+{
+  "$id": "awe-baseline-lock",
+  "description": "Stage A1 baseline lock (see benchmark/PATHS.md). Regenerated only at campaign start; CI never rewrites it.",
+  "repo": "https://***@github.com/waleedmandour/awe-system",
+  "commit": "6c0a6a4e5e5f9cff3ad78a687ae6fd8b3a178206",
+  "branch": "main",
+  "dirty": true,
+  "createdAt": "2026-12-17T20:49:06.746Z",
+  "environment": {
+    "node": "v24.23.0",
+    "npm": "11.21.3",
+    "platform": "linux x64"
+  },
+  "files": {
+    "packageLockSha256": "0a26cd7fd6b49b7d9a5791e764d239bf4a0c5207bcb22449bb384f87fd9e51d3",
+    "rubricsSnapshotSha256": "56bac3f47c0a20cc6b692789458ab28667db559be26cea0c71f218b9799c04d6"
+  },
+  "pinnedModels": {
+    "mediapipeTasksGenai": "0.10.29",
+    "googleGenerativeAi": "^0.21.0",
+    "cloudTiersSource": "src/lib/config.ts (CLOUD_ASSESSMENT_TIERS, exact ids, no aliases)",
+    "cloudTiersSha256": "56b33c99949be82ada9f7e21de5fbe6cc744e37e7f28c6770c0449befe67ef05"
+  }
+}

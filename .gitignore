@@ -56,3 +56,6 @@ skills/
 .eval/
 # Python bytecode cache
 __pycache__/
+
+# Self-hosted runtime WASM binaries (fetched + hash-verified by scripts/fetch-runtime-assets.mjs; see benchmark/runtime-manifest.json)
+public/vendor/mediapipe/*/wasm/

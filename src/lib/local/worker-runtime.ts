@@ -14,7 +14,7 @@
  * runtimeId.
  */
 
-import { getLocalModel, MEDIAPIPE_TASKS_GENAI_VERSION, MEDIAPIPE_WASM_BASE } from '@/lib/config';
+import { getLocalModel, MEDIAPIPE_ESM_URL, MEDIAPIPE_TASKS_GENAI_VERSION, MEDIAPIPE_WASM_BASE } from '@/lib/config';
 import { ModelDownloader } from '@/lib/model-downloader';
 import { MediaPipeRuntime } from '@/lib/local/runtime';
 import type { PipelineRuntime } from '@/lib/local/pipeline';
@@ -89,7 +89,7 @@ export class WorkerBackedRuntime implements PipelineRuntime {
       this.worker!.postMessage({
         type: 'init',
         modelBlob: blob,
-        runtime: { wasmBase: MEDIAPIPE_WASM_BASE, version: MEDIAPIPE_TASKS_GENAI_VERSION },
+        runtime: { wasmBase: MEDIAPIPE_WASM_BASE, esmUrl: MEDIAPIPE_ESM_URL, version: MEDIAPIPE_TASKS_GENAI_VERSION },
         decoding: this.decoding,
       });
     });

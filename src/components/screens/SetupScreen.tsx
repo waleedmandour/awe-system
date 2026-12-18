@@ -12,7 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { ModelSelectionCard } from '@/components/ModelSelectionCard';
 import { LOCAL_MODELS, MODEL_CONFIG, ALLOWED_CLOUD_MODELS } from '@/lib/config';
 import { ModelDownloader, type DownloadProgress } from '@/lib/model-downloader';
-import { checkDeviceReadiness } from '@/lib/device-check';
+import { checkDeviceReadiness, filterModelsForDevice, type DeviceReadiness } from '@/lib/device-check';
 import {
   Settings,
   ClipboardCheck,
@@ -50,7 +50,24 @@ const SetupScreen = ({ onComplete }: { onComplete: () => void }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [downloadedModels, setDownloadedModels] = useState<Record<string, boolean>>({});
   const [deviceWarnings, setDeviceWarnings] = useState<string[]>([]);
+  const [deviceReadiness, setDeviceReadiness] = useState<DeviceReadiness | null>(null);
   const downloader = useMemo(() => new ModelDownloader(), []);
+
+  // AUDIT risk 4: hard device gate. No WebGPU → no local models at all;
+  // class-S devices (e.g. iPhone 13) only see class-S models. Unknown class
+  // (iOS hides RAM) keeps every model selectable — the L2 bake-off measures
+  // real limits.
+  const availableLocalModels = useMemo(
+    () =>
+      filterModelsForDevice(
+        LOCAL_MODELS,
+        deviceReadiness?.webgpuSupported ?? null,
+        deviceReadiness?.deviceClass ?? null
+      ),
+    [deviceReadiness]
+  );
+  const localModelsUnavailable =
+    deviceReadiness != null && availableLocalModels.length === 0;
   const { toast } = useToast();
 
   // Load which local models are already stored on this device.
@@ -74,13 +91,17 @@ const SetupScreen = ({ onComplete }: { onComplete: () => void }) => {
   // already selected). Warning-only — never blocks the user's choice.
   useEffect(() => {
     let cancelled = false;
-    const activeModel = LOCAL_MODELS.find((m) => m.id === preferredLocalModelId);
-    if (!activeModel || !useLocalAssessment) {
-      setDeviceWarnings([]);
-      return;
-    }
-    checkDeviceReadiness(activeModel.sizeBytes ?? null).then((readiness) => {
-      if (!cancelled) setDeviceWarnings(readiness.warnings);
+    // Probe the device ONCE (not per selection) so the model list can be
+    // filtered before the user picks anything.
+    checkDeviceReadiness(null).then((readiness) => {
+      if (cancelled) return;
+      setDeviceReadiness(readiness);
+      const activeModel = LOCAL_MODELS.find((m) => m.id === preferredLocalModelId);
+      if (!activeModel || !useLocalAssessment) {
+        setDeviceWarnings([]);
+        return;
+      }
+      setDeviceWarnings(readiness.warnings);
     }).catch(() => {
       // Readiness info unavailable — silently skip the warning.
     });
@@ -88,6 +109,16 @@ const SetupScreen = ({ onComplete }: { onComplete: () => void }) => {
       cancelled = true;
     };
   }, [preferredLocalModelId, useLocalAssessment]);
+
+  // If the selected model is no longer allowed on this device, drop the
+  // selection (and switch local assessment off) instead of failing later.
+  useEffect(() => {
+    if (deviceReadiness == null) return;
+    if (preferredLocalModelId && !availableLocalModels.some((m) => m.id === preferredLocalModelId)) {
+      setPreferredLocalModelId(null);
+      if (useLocalAssessment) setUseLocalAssessment(false);
+    }
+  }, [deviceReadiness, availableLocalModels, preferredLocalModelId, useLocalAssessment, setPreferredLocalModelId, setUseLocalAssessment]);
 
   const handleSave = async () => {
     if (!localGeminiKey.trim()) {
@@ -383,8 +414,16 @@ const SetupScreen = ({ onComplete }: { onComplete: () => void }) => {
                       </AlertDescription>
                     </Alert>
                   )}
+                  {localModelsUnavailable && (
+                    <Alert className="mb-2 bg-muted border-border">
+                      <AlertTriangle className="w-4 h-4 text-muted-foreground shrink-0" />
+                      <AlertDescription className="text-xs text-muted-foreground">
+                        On-device assessment is not available on this browser (WebGPU is required; Safari needs iOS 26 or later). Use the cloud model instead.
+                      </AlertDescription>
+                    </Alert>
+                  )}
                   <div className="space-y-2">
-                    {LOCAL_MODELS.map((model) => (
+                    {availableLocalModels.map((model) => (
                       <ModelSelectionCard
                         key={model.id}
                         kind="local"

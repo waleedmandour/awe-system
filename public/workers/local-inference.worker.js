@@ -6,7 +6,7 @@
  * pattern that gets mobile tabs killed under memory pressure).
  *
  * Protocol (postMessage):
- *   → { type: 'init', modelBlob, runtime: { wasmBase, version }, decoding: { maxTokens, topK, temperature } }
+ *   → { type: 'init', modelBlob, runtime: { wasmBase, esmUrl, version }, decoding: { maxTokens, topK, temperature } }
  *     (modelBlob is a disk-backed Blob — structured clone by reference, not a copy)
  *   → { type: 'generate', id, prompt }
  *   → { type: 'dispose' }
@@ -30,28 +30,15 @@ async function init({ modelBlob, runtime, decoding }) {
   if (blobUrl) URL.revokeObjectURL(blobUrl);
   blobUrl = URL.createObjectURL(modelBlob);
 
-  // Import the pinned tasks-genai ESM bundle. jsdelivr's /+esm endpoint
-  // resolves the package's module entry reliably; direct bundle paths are
-  // fallbacks. The WASM fileset itself comes from the same pinned
-  // MEDIAPIPE_WASM_BASE the main thread uses.
-  const base = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-genai@${runtime.version}`;
-  const candidates = [
-    `${base}/+esm`,
-    `${base}/genai_bundle.mjs`,
-    `https://unpkg.com/@mediapipe/tasks-genai@${runtime.version}?module`,
-  ];
-  let mod = null;
-  let lastErr = null;
-  for (const url of candidates) {
-    try {
-      mod = await import(/* webpackIgnore: true */ url);
-      if (mod?.FilesetResolver && mod?.LlmInference) break;
-      mod = null;
-    } catch (err) {
-      lastErr = err;
-    }
+  // Import the tasks-genai ESM bundle from the SAME-ORIGIN self-hosted vendor
+  // path (audit risk-3 fix): no third-party CDN, no unpkg fallback. The file
+  // is committed to the repo and hash-verified at install time via
+  // benchmark/runtime-manifest.json. The WASM fileset comes from the same
+  // self-hosted base (runtime.wasmBase).
+  const mod = await import(/* webpackIgnore: true */ runtime.esmUrl);
+  if (!mod?.FilesetResolver || !mod?.LlmInference) {
+    throw new Error('Self-hosted tasks-genai bundle is incomplete — run: node scripts/fetch-runtime-assets.mjs');
   }
-  if (!mod) throw new Error(`Could not load tasks-genai in worker: ${lastErr?.message ?? 'all sources failed'}`);
 
   const filesetResolver = await mod.FilesetResolver.forGenAiTasks(runtime.wasmBase);
   inference = await mod.LlmInference.createFromOptions(filesetResolver, {

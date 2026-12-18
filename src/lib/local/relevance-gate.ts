@@ -19,8 +19,13 @@ export interface GateResult {
   injectionSuspected: boolean;
   /** Human-readable reasons; empty when clean. */
   reasons: string[];
-  /** Deterministic pre-scores the pipeline should apply when triggered. */
-  suggestedAction: 'proceed' | 'score-off-topic' | 'flag-injection';
+  /**
+   * AUDIT RISK-1 REWORK: the gate can only FLAG or ABSTAIN — it never forces
+   * scores. Forced zeros for suspected off-topic work had no measured
+   * false-positive rate (students are asked to paraphrase, which lowers
+   * lexical overlap), so the deterministic-zero path is removed.
+   */
+  suggestedAction: 'proceed' | 'flag' | 'abstain';
 }
 
 // English prompt-instruction patterns (case-insensitive).
@@ -56,10 +61,13 @@ export function detectInjection(text: string): { suspected: boolean; matched: st
 
 /**
  * Full gate over the raw essay text plus analyzer features.
- * Thresholds are deliberately conservative and PRE-REGISTERED defaults:
- *  - off-topic when topicRelevance < 0.08 (with a topic/source available)
- *    AND wordCount ≥ 20 (very short texts make cosine unstable);
- *  - near-off-topic (flag only) when relevance < 0.15.
+ *
+ * THRESHOLDS ARE UNVALIDATED PROPOSALS (audit risk 1): 0.08/0.15 on a
+ * content-word cosine have NO measured false-positive rate on real Omani
+ * EFL essays — paraphrasing legitimately lowers lexical overlap. Until the
+ * false-positive rate is measured on real essays (Stage R data) and the
+ * number is confirmed at Stage P, the gate may only FLAG or ABSTAIN; the
+ * pipeline therefore never forces scores from a gate decision.
  */
 export function runGate(text: string, features: AnalyzerFeatures, hasTopicOrSource: boolean): GateResult {
   const reasons: string[] = [];
@@ -73,15 +81,15 @@ export function runGate(text: string, features: AnalyzerFeatures, hasTopicOrSour
   if (hasTopicOrSource && features.topicRelevance != null && features.wordCount >= 20) {
     if (features.topicRelevance < 0.08) {
       offTopic = true;
-      reasons.push(`Topic relevance ${features.topicRelevance} below the off-topic floor (0.08).`);
+      reasons.push(`Topic relevance ${features.topicRelevance} below the UNVALIDATED off-topic floor (0.08) — human review required; scores are provisional.`);
     } else if (features.topicRelevance < 0.15) {
-      reasons.push(`Topic relevance ${features.topicRelevance} below the near-off-topic flag (0.15).`);
+      reasons.push(`Topic relevance ${features.topicRelevance} below the UNVALIDATED near-off-topic flag (0.15).`);
     }
   }
 
   let suggestedAction: GateResult['suggestedAction'] = 'proceed';
-  if (injection.suspected) suggestedAction = 'flag-injection';
-  if (offTopic) suggestedAction = 'score-off-topic';
+  if (injection.suspected) suggestedAction = 'flag';
+  if (offTopic) suggestedAction = 'abstain';
 
   return {
     offTopic,
@@ -89,16 +97,4 @@ export function runGate(text: string, features: AnalyzerFeatures, hasTopicOrSour
     reasons,
     suggestedAction,
   };
-}
-
-/**
- * Deterministic off-topic scores (mirrors the cloud route's semantics):
- * every criterion receives the score floor applied to off-topic work — the
- * student app's cloud path scores 0 for completely off-topic essays, so the
- * local path must agree to keep arms comparable.
- */
-export function offTopicScores(
-  criteria: { name: string; maxScore: number }[]
-): { criterionName: string; score: number; maxScore: number }[] {
-  return criteria.map((c) => ({ criterionName: c.name, score: 0, maxScore: c.maxScore }));
 }

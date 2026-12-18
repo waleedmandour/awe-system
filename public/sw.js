@@ -11,18 +11,13 @@ const RUNTIME_CACHE = 'awe-runtime-v1';
 // IndexedDB via the ModelDownloader).
 const MAX_CACHEABLE_BYTES = 64 * 1024 * 1024;
 
-// Version-pinned runtime assets (spec L2/L8: offline cold start). The
-// MediaPipe WASM/JS runtime is immutable for a given package version, so a
-// cache-first strategy is safe and fixes the audit's V7 finding ("works
-// offline" unverified because cross-origin WASM was never cached). Model
-// WEIGHTS are intentionally NOT cached here (IndexedDB, too large).
-const PINNED_RUNTIME_ORIGINS = ['https://cdn.jsdelivr.net', 'https://unpkg.com'];
+// Self-hosted runtime assets (spec L2/L8 + audit risk-3 fix: offline cold
+// start, no third-party CDN). The MediaPipe WASM/JS files under /vendor/ are
+// immutable for a given package version (hash-verified at install via
+// benchmark/runtime-manifest.json), so cache-first is safe. Model WEIGHTS
+// are intentionally NOT cached here (IndexedDB via the downloader).
 function isPinnedRuntimeAsset(url) {
-  if (!PINNED_RUNTIME_ORIGINS.includes(url.origin)) return false;
-  return (
-    url.pathname.includes('/@mediapipe/tasks-genai@') &&
-    (url.pathname.includes('/wasm/') || url.pathname.includes('/+esm') || url.pathname.includes('genai_bundle.mjs'))
-  );
+  return url.origin === self.location.origin && url.pathname.startsWith('/vendor/mediapipe/');
 }
 
 function isCacheable(response) {
@@ -94,20 +89,25 @@ self.addEventListener('fetch', (event) => {
   // EXCEPTION: version-pinned runtime assets (MediaPipe WASM/JS) are served
   // cache-first from RUNTIME_CACHE so on-device assessment can cold-start in
   // airplane mode (spec L8, fixes audit V7).
+  // Self-hosted runtime assets: cache-first from RUNTIME_CACHE (same-origin,
+  // immutable for the pinned version). Evaluated BEFORE the same-origin
+  // cache-first block below.
+  if (isPinnedRuntimeAsset(url)) {
+    event.respondWith(
+      caches.open(RUNTIME_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response.ok && isCacheable(response)) {
+          await cache.put(request, response.clone());
+        }
+        return response;
+      })
+    );
+    return;
+  }
+
   if (url.origin !== self.location.origin) {
-    if (isPinnedRuntimeAsset(url)) {
-      event.respondWith(
-        caches.open(RUNTIME_CACHE).then(async (cache) => {
-          const cached = await cache.match(request);
-          if (cached) return cached;
-          const response = await fetch(request);
-          if (response.ok && isCacheable(response)) {
-            await cache.put(request, response.clone());
-          }
-          return response;
-        })
-      );
-    }
     return;
   }
 

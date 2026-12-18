@@ -97,8 +97,12 @@ export function computeDeviceWarnings(input: DeviceCheckInput): string[] {
   // MediaPipe runtime works via WASM/WebGL without it, so this is an
   // informational warning, not a blocker.
   if (webgpuSupported === false && typeof modelBytes === 'number' && modelBytes > 0) {
+    // AUDIT risk 4: do NOT claim a WebAssembly fallback works — the web LLM
+    // runtimes under consideration require WebGPU per Google's docs, and the
+    // MediaPipe WASM path without WebGPU is UNTESTED on the floor device.
+    // Downloads are hard-blocked in the UI when this warning is present.
     warnings.push(
-      'This browser does not expose WebGPU, so newer on-device runtimes are unavailable and the current WebAssembly path may be slower. On iPhone, updating to iOS 26 or later enables WebGPU in Safari.'
+      'This browser does not expose WebGPU, so on-device assessment is unavailable. On iPhone, updating to iOS 26 or later enables WebGPU in Safari; otherwise use the cloud model.'
     );
   }
 
@@ -114,6 +118,24 @@ export interface DeviceReadiness {
   webgpuSupported: boolean | null;
   /** Spec L3 device class estimate from reported memory (null: unknown). */
   deviceClass: 'S' | 'M' | 'L' | null;
+}
+
+/**
+ * AUDIT risk 4: device-based model availability.
+ *  - No WebGPU → NO local models (hard block; downloads are disabled).
+ *  - Class-S device (e.g. iPhone 13) → only the smallest class (S).
+ *  - Unknown class (iOS hides RAM) → all models (cannot restrict what the
+ *    browser will not report; the L2 bake-off measures real limits).
+ */
+export function filterModelsForDevice<T extends { deviceClass: 'S' | 'M' | 'L' }>(
+  models: T[],
+  webgpuSupported: boolean | null,
+  deviceClass: 'S' | 'M' | 'L' | null
+): T[] {
+  if (webgpuSupported === false) return [];
+  if (deviceClass === 'S') return models.filter((m) => m.deviceClass === 'S');
+  if (deviceClass === 'M') return models.filter((m) => m.deviceClass === 'S' || m.deviceClass === 'M');
+  return models;
 }
 
 /**

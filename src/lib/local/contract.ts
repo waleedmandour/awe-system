@@ -63,6 +63,14 @@ export interface LocalScoringResult {
   groundingRate: number;
   abstain: boolean;
   abstainReason: string | null;
+  /**
+   * True when the numeric scores do NOT come from the measured arm (Tier B
+   * analyzers-only, rules ablation, or all-fallback) — audit risk 2: the UI
+   * must present feedback WITHOUT presenting a validated score.
+   */
+  scoresProvisional: boolean;
+  /** Which combination mode produced the scores ('llm-only' is the measured arm). */
+  combinationMode: 'llm-only' | 'blend' | 'rules';
   relevanceGate: {
     offTopic: boolean;
     injectionSuspected: boolean;
@@ -130,6 +138,13 @@ export function validateLocalScoringResult(result: unknown): ContractValidationR
   }
   if (typeof r.abstain !== 'boolean') errors.push('abstain must be boolean');
   if (r.abstain && !r.abstainReason) errors.push('abstain=true requires abstainReason');
+  if (typeof r.scoresProvisional !== 'boolean') errors.push('scoresProvisional must be boolean');
+  if (!['llm-only', 'blend', 'rules'].includes(r.combinationMode as string)) {
+    errors.push("combinationMode must be 'llm-only' | 'blend' | 'rules'");
+  }
+  if (r.tier === 'B' && r.scoresProvisional !== true) {
+    errors.push('tier B (analyzers-only) results must be marked scoresProvisional');
+  }
   if (!r.relevanceGate || typeof r.relevanceGate !== 'object') errors.push('relevanceGate required');
   if (!r.analyzers || typeof r.analyzers !== 'object') errors.push('analyzers snapshot required');
   if (typeof r.calibrationUsed !== 'boolean') errors.push('calibrationUsed must be boolean');

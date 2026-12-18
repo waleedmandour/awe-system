@@ -93,11 +93,17 @@ describe('LOCAL_MODELS (on-device)', () => {
     }
   });
 
-  it('gives every model at least one download source and Gemma multiple mirrors', () => {
+  it('gives every model at least one download source and pins integrity hashes', () => {
     for (const model of LOCAL_MODELS) {
       expect(model.downloadUrl.length).toBeGreaterThan(0);
+      // Audit risk 3: every catalogue entry carries a real SHA-256 pin —
+      // taken from the source repo's Git LFS OID, not a placeholder.
+      expect(model.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
-    expect(getLocalModel('gemma-3-1b')?.fallbackUrls?.length).toBeGreaterThanOrEqual(2);
+    // The int4 entry keeps byte-identical fallback mirrors; the web entry has
+    // none (its former fallbacks were a DIFFERENT file — audit fix).
+    expect(getLocalModel('gemma-3-1b')?.fallbackUrls ?? []).toHaveLength(0);
+    expect(getLocalModel('gemma-3-1b-int4')?.fallbackUrls?.length).toBe(1);
   });
 
   it('keeps the default local model inside the catalog', () => {

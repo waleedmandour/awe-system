@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Regression tests for the chunked model downloader.
@@ -29,8 +29,14 @@ vi.mock('idb', () => ({
 }));
 
 import { CHUNK_SIZE, ModelDownloader, chunkKeyFor } from '@/lib/model-downloader';
+import { getLocalModel } from '@/lib/config';
+import { sha256Hex } from '@/lib/local/sha256';
 
 const MODEL_ID = 'gemma-3-1b'; // must exist in src/lib/config.ts
+
+// AUDIT fix response: the catalogue now carries a REAL sha256 pin (HF LFS
+// OID). These tests fetch synthetic bytes, so re-point the pin at the stub
+// payload — the integrity MACHINERY is exercised, just against known bytes.
 
 interface FakeCursor {
   key: string;
@@ -133,6 +139,28 @@ beforeEach(() => {
   idbState.db = makeFakeDB() as never;
 });
 
+const MODEL_ID_INT4 = 'gemma-3-1b-int4'; // split entry: downloadUrl + 1 fallback
+const STUB_HASH = sha256Hex(SOURCE);
+const CATALOGUE_PINS: Array<[string, string | null | undefined, number | undefined]> = [
+  [MODEL_ID, getLocalModel(MODEL_ID)!.sha256, getLocalModel(MODEL_ID)!.sizeBytes],
+  [MODEL_ID_INT4, getLocalModel(MODEL_ID_INT4)!.sha256, getLocalModel(MODEL_ID_INT4)!.sizeBytes],
+];
+beforeAll(() => {
+  // The real pins (HF LFS OIDs, ~0.5-1.6 GB files) cannot match synthetic
+  // 20 MiB test bytes — point the pins AND sizes at the stub payload so the
+  // integrity machinery (hash + size) is exercised end-to-end.
+  getLocalModel(MODEL_ID)!.sha256 = STUB_HASH;
+  getLocalModel(MODEL_ID)!.sizeBytes = SOURCE.byteLength;
+  getLocalModel(MODEL_ID_INT4)!.sha256 = STUB_HASH;
+  getLocalModel(MODEL_ID_INT4)!.sizeBytes = SOURCE.byteLength;
+});
+afterAll(() => {
+  for (const [id, pin, size] of CATALOGUE_PINS) {
+    getLocalModel(id)!.sha256 = pin as string | null;
+    getLocalModel(id)!.sizeBytes = size;
+  }
+});
+
 describe('chunkKeyFor', () => {
   it('produces lexicographically sortable keys', () => {
     const keys = [chunkKeyFor('m', 0), chunkKeyFor('m', 1), chunkKeyFor('m', 9), chunkKeyFor('m', 10), chunkKeyFor('m', 999)];
@@ -193,7 +221,8 @@ describe('ModelDownloader — chunked streaming storage', () => {
       .mockImplementation(async () => okResponse(streamFrom(readerChunksFor(SOURCE)), SOURCE.byteLength));
     vi.stubGlobal('fetch', fetchMock);
 
-    const meta = await downloader.downloadModel(MODEL_ID);
+    // gemma-3-1b-int4 carries downloadUrl + one byte-identical fallback.
+    const meta = await downloader.downloadModel(MODEL_ID_INT4);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(meta.sizeBytes).toBe(SOURCE.byteLength);
     vi.unstubAllGlobals();
@@ -205,8 +234,8 @@ describe('ModelDownloader — chunked streaming storage', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(downloader.downloadModel(MODEL_ID)).rejects.toThrow(/license acceptance/);
-    // downloadUrl + 2 fallbacks in the catalog were all tried.
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // gemma-3-1b has exactly one source since the audit split the entries.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     vi.unstubAllGlobals();
   });
 

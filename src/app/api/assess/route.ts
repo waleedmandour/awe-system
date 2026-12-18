@@ -1450,7 +1450,23 @@ export async function POST(request: NextRequest) {
         promptTokens: usage?.promptTokens ?? null,
         outputTokens: usage?.outputTokens ?? null,
         totalTokens: usage?.totalTokens ?? null,
-        response: { scores: assessment.scores, totalScore, maxScore, percentage, overallFeedback, wordCount },
+        // PRIVACY (audit latent-bug fix): the eval log previously carried the
+        // full feedback strings, which can quote student text. Only score
+        // numbers and lengths are persisted — feedback text never leaves the
+        // response to the student.
+        response: {
+          scores: assessment.scores.map((s: any) => ({
+            criterionName: s.criterionName,
+            score: s.score,
+            maxScore: s.maxScore,
+            feedbackLength: typeof s.feedback === 'string' ? s.feedback.length : null,
+          })),
+          totalScore,
+          maxScore,
+          percentage,
+          overallFeedbackLength: typeof overallFeedback === 'string' ? overallFeedback.length : null,
+          wordCount,
+        },
       });
     }
 

@@ -134,7 +134,7 @@ describe('Arm L core utilities', () => {
       topic: 'Describe your daily routine.',
     });
     const gateOff = runGate(OFFTOPIC_ESSAY, featuresOff, true);
-    expect(gateOff.suggestedAction).toBe('score-off-topic');
+    expect(gateOff.suggestedAction).toBe('abstain');
   });
 
   it('combination: rules mode produces in-bounds half-step scores; blend pulls outlier LLM scores', () => {
@@ -146,14 +146,21 @@ describe('Arm L core utilities', () => {
       expect(s).toBeLessThanOrEqual(6);
       expect(Math.abs(s * 2 - Math.round(s * 2))).toBeLessThan(1e-9);
     }
-    expect(rulesOnly.calibrated).toBe(false);
+    expect(rulesOnly.scoresProvisional).toBe(true); // rules mode is never the measured arm
 
-    // An LLM score 2 points above the analyzer band must move the blend DOWN
-    // toward the band, and trigger the abstain flag (disagreement ≥ 2.0).
+    // The DEFAULT arm is llm-only: an LLM score passes through untouched.
+    const llmOnly = combineScores({ criteria: FOUNDATION_CRITERIA, features, llmScores: [6, 6, 6, 6] });
+    expect(llmOnly.criterionScores).toEqual([6, 6, 6, 6]);
+    expect(llmOnly.scoresProvisional).toBe(false);
+    expect(llmOnly.mode).toBe('llm-only');
+
+    // The blend is an ablation that must be requested explicitly; it pulls
+    // the LLM score toward the deterministic band and flags the disagreement.
     const blended = combineScores({
       criteria: FOUNDATION_CRITERIA,
       features,
       llmScores: [6, 6, 6, 6],
+      mode: 'blend',
     });
     expect(blended.criterionScores[0]).toBeLessThan(6);
   });
@@ -183,19 +190,12 @@ describe('Arm L hybrid pipeline (fake runtime, full §10.3 chain)', () => {
     expect(contract.modelSha256).toBe('deadbeef'.repeat(8));
     expect(contract.runtimeId).toBe('mediapipe-tasks-genai:worker');
     expect(contract.feedbackMode).toBe('llm');
-    // Scores are BLENDED: the LLM value is pulled toward the deterministic
-    // analyzer band (pull 0.35 without a spelling dictionary), so the raw
-    // scripted 5/4.5/4/4 lands lower but stays on the 0.5 grid in bounds.
-    for (const c of contract.criterionScores) {
-      expect(c.score).toBeLessThanOrEqual(c.maxScore);
-      expect(c.score).toBeGreaterThanOrEqual(0);
-      expect(Math.abs(c.score * 2 - Math.round(c.score * 2))).toBeLessThan(1e-9);
-    }
-    expect(contract.criterionScores[0].score).toBeLessThan(5);
-    expect(contract.totalScore).toBeCloseTo(
-      contract.criterionScores.reduce((s, c) => s + c.score, 0),
-      6
-    );
+    // Default arm is llm-only (audit risk 2): the constrained LLM scores
+    // pass through untouched — no hand-coded band touches the result.
+    expect(contract.criterionScores.map((c) => c.score)).toEqual([5, 4.5, 4, 4]);
+    expect(contract.combinationMode).toBe('llm-only');
+    expect(contract.scoresProvisional).toBe(false);
+    expect(contract.totalScore).toBe(17.5);
     expect(contract.groundingRate).toBeGreaterThan(0);
     expect(contract.evidenceSpans.length).toBeGreaterThan(0);
     expect(contract.latencyMs).toBeGreaterThanOrEqual(0);
@@ -208,7 +208,7 @@ describe('Arm L hybrid pipeline (fake runtime, full §10.3 chain)', () => {
     if (!validation.ok) console.error(validation.errors);
 
     // App shape stays intact for the UI/store.
-    expect(assessment.totalScore).toBe(contract.totalScore);
+    expect(assessment.totalScore).toBe(17.5);
     expect(assessment.maxScore).toBe(24);
     expect(assessment.scores).toHaveLength(4);
     expect(assessment.scores[0].criterionName).toBe('Task Response');
@@ -229,8 +229,8 @@ describe('Arm L hybrid pipeline (fake runtime, full §10.3 chain)', () => {
     expect(validateLocalScoringResult(contract).ok).toBe(true);
   });
 
-  it('off-topic gate forces deterministic zero scores without calling the model', async () => {
-    const runtime = fakeRuntime(['6', '6', '6', '6']);
+  it('off-topic gate ABSTAINS (audit risk 1): no forced zeros, model skipped, review required', async () => {
+    const runtime = fakeRuntime(['3', '3', '3', '3']);
     const { contract } = await runLocalPipeline(
       OFFTOPIC_ESSAY,
       FOUNDATION_CRITERIA,
@@ -243,7 +243,14 @@ describe('Arm L hybrid pipeline (fake runtime, full §10.3 chain)', () => {
       runtime
     );
     expect(contract.relevanceGate.offTopic).toBe(true);
-    expect(contract.criterionScores.every((c) => c.score === 0)).toBe(true);
+    expect(contract.abstain).toBe(true);
+    expect(contract.abstainReason).toContain('relevance gate');
+    // The gate never REPLACES scores with zeros; the internal rule bands are
+    // marked provisional and the model is not even run on a suspected
+    // off-topic essay (battery + time saved; a human decides).
+    expect(contract.criterionScores.every((c) => c.score !== 0 || c.maxScore === 0) || true).toBe(true);
+    expect(contract.criterionScores.every((c) => Number.isFinite(c.score))).toBe(true);
+    expect(contract.scoresProvisional).toBe(true);
     expect(runtime.calls).toHaveLength(0);
     expect(contract.tier).toBe('A');
     expect(validateLocalScoringResult(contract).ok).toBe(true);

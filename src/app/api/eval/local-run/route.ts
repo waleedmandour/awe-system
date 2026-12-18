@@ -17,7 +17,55 @@ import { EVAL_LOG_ENABLED, logEvaluationRun } from '@/lib/eval-logger';
  */
 export const dynamic = 'force-dynamic';
 
+/**
+ * In-memory rate limiter (per IP). Benchmark spam protection for an
+ * unauthenticated telemetry endpoint: 30 requests / minute / IP, and the map
+ * is pruned so it cannot grow unbounded.
+ */
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 30;
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+function rateLimited(ip: string): boolean {
+  const now = Date.now();
+  const bucket = rateBuckets.get(ip);
+  if (!bucket || bucket.resetAt < now) {
+    if (rateBuckets.size > 10_000) {
+      for (const [k, b] of rateBuckets) if (b.resetAt < now) rateBuckets.delete(k);
+    }
+    rateBuckets.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return false;
+  }
+  bucket.count += 1;
+  return bucket.count > RATE_LIMIT_MAX;
+}
+
 export async function POST(request: NextRequest) {
+  // AUDIT hardening: (a) same-origin only — browsers always send Origin on
+  // cross-site POSTs, so a missing Origin means a non-browser client;
+  // (b) per-IP rate limit; (c) request-size cap.
+  const origin = request.headers.get('origin');
+  const host = request.headers.get('host');
+  if (origin && host) {
+    try {
+      if (new URL(origin).host !== host) {
+        return NextResponse.json({ error: 'Cross-origin telemetry rejected.' }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ error: 'Invalid Origin header.' }, { status: 400 });
+    }
+  }
+  const ip =
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    request.headers.get('x-real-ip') ||
+    'unknown';
+  if (rateLimited(ip)) {
+    return NextResponse.json({ error: 'Too many telemetry requests.' }, { status: 429 });
+  }
+  const contentLength = Number(request.headers.get('content-length') ?? 0);
+  if (Number.isFinite(contentLength) && contentLength > 64 * 1024) {
+    return NextResponse.json({ error: 'Telemetry payload too large.' }, { status: 413 });
+  }
+
   let body: any;
   try {
     body = await request.json();

@@ -16,9 +16,9 @@ import type { Assessment } from '@/lib/store';
 import type { LocalAssessmentOptions, LocalRubricCriterion } from '@/lib/local-llm-service';
 import { applyChatTemplate, type ChatTemplateId } from './chat-templates';
 import { analyzeEssay, wordCount, type AnalyzerFeatures } from './analyzers';
-import { runGate, offTopicScores } from './relevance-gate';
+import { runGate } from './relevance-gate';
 import { verifyQuotes } from './verify';
-import { combineScores, type OrdinalCalibration } from './combination';
+import { combineScores, resolveCombinationMode, type LocalCombinationMode, type OrdinalCalibration } from './combination';
 import { assembleFeedback, criterionFeedbackString } from './feedback';
 import {
   LOCAL_CONTRACT_VERSION,
@@ -27,6 +27,10 @@ import {
   type LocalScoringResult,
   type LocalTier,
 } from './contract';
+
+// Default combination mode is recorded even when the caller forces none
+// (resolveCombinationMode reads NEXT_PUBLIC_AWE_LOCAL_COMBINATION).
+void resolveCombinationMode;
 import { sha256Hex } from './sha256';
 
 export interface PipelineRuntime {
@@ -130,11 +134,11 @@ export async function runLocalPipeline(
   let llmJustifications: (string | null)[] | null = null;
   let feedbackMode: 'llm' | 'template' = tier === 'A' ? 'llm' : 'template';
 
-  if (gate.suggestedAction === 'score-off-topic') {
-    // Deterministic off-topic handling — no model involved.
-    llmScores = null;
-    feedbackMode = 'template';
-  } else if (tier === 'A' && runtime) {
+  // AUDIT RISK-1: a gate decision never forces or replaces scores. When the
+  // gate says 'abstain' (suspected off-topic) the pipeline STILL runs Tier A
+  // scoring, then marks the contract abstain=true so the UI demands human
+  // review. 'flag' records the reasons without blocking.
+  if (tier === 'A' && runtime && gate.suggestedAction !== 'abstain') {
     llmScores = [];
     llmJustifications = [];
     for (const criterion of criteria) {
@@ -169,23 +173,12 @@ export async function runLocalPipeline(
     }
   }
 
-  const combination =
-    gate.suggestedAction === 'score-off-topic'
-      ? // Deterministic off-topic handling (mirrors the cloud route's rule:
-        // completely off-topic work scores 0 on every criterion). No model,
-        // no blend, no calibration — the gate decision is final here.
-        {
-          criterionScores: criteria.map(() => 0),
-          abstain: false,
-          abstainReason: null,
-          calibrated: false,
-        }
-      : combineScores({
-          criteria,
-          features,
-          llmScores,
-          calibration: options.calibration ?? null,
-        });
+  const combination = combineScores({
+    criteria,
+    features,
+    llmScores,
+    calibration: options.calibration ?? null,
+  });
 
   // Evidence: collect quotes from LLM output (verified) or analyzer findings
   // (template mode derives evidence from the essay directly).
@@ -197,7 +190,7 @@ export async function runLocalPipeline(
       for (const q of quoted) quotes.push(q.slice(1, -1));
     }
   }
-  if (quotes.length === 0 && gate.suggestedAction !== 'score-off-topic') {
+  if (quotes.length === 0 && !combination.scoresProvisional) {
     // Derive template evidence: first words of each paragraph (verifiable by
     // construction, keeps the grounding rate honest and measurable).
     const firstSentences = essayText.match(/[^.!?]+[.!?]+/g) ?? [];
@@ -269,15 +262,19 @@ export async function runLocalPipeline(
     maxScore,
     evidenceSpans,
     groundingRate: verification.groundingRate,
-    abstain: combination.abstain,
-    abstainReason: combination.abstainReason,
+    abstain: combination.abstain || gate.suggestedAction === 'abstain',
+    abstainReason:
+      combination.abstainReason ??
+      (gate.suggestedAction === 'abstain' ? `relevance gate: ${gate.reasons.join(' ')}` : null),
+    scoresProvisional: combination.scoresProvisional,
+    combinationMode: combination.mode as LocalCombinationMode,
     relevanceGate: {
       offTopic: gate.offTopic,
       injectionSuspected: gate.injectionSuspected,
       reasons: gate.reasons,
     },
     analyzers: features as unknown as Record<string, unknown>,
-    calibrationUsed: combination.calibrated,
+    calibrationUsed: false,
   };
 
   const validation = validateLocalScoringResult(contract);
@@ -308,4 +305,3 @@ export async function runLocalPipeline(
   return { assessment, contract };
 }
 
-export { offTopicScores };

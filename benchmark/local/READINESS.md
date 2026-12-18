@@ -20,8 +20,20 @@ passes and the supervisor clears them (G2).
 
 **Model-integrity precondition for gates 3–5:** every catalogue entry used in
 the comparison must have a pinned, verified `sha256` (downloader enforces on
-download). Current catalogue hashes are `null` — the supervisor or a
-SQU-hosted mirror must supply them before Arm L accuracy numbers count.
+download). **Met on 2026-12-18 (audit fix):** all five entries carry SHA-256
+pins taken from the source repos' Git LFS OIDs via the HF API. Remaining
+precondition: move the two third-party Gemma mirrors to SQU-hosted storage
+(`sourceType`) so provenance is first-party; hashes stay valid across hosting
+moves only if the bytes are identical — re-verify at the new host.
+
+**Gate 3 addition (audit risk 1):** the off-topic/injection gate thresholds
+are UNVALIDATED proposals. Before any Arm L accuracy claim, measure the
+gate's false-positive rate on REAL student essays (Stage R data): a real,
+on-topic book excerpt already scored 0.0 against a classroom topic
+(`fixtures/external/PROVENANCE.md`, Bennett 1908) — the floor is expected to
+misfire. Until that rate is measured and the threshold confirmed at Stage P,
+the gate may only flag/abstain (enforced in code) and its outputs must be
+reported as part of gate-3 evidence.
 
 **On failure:** run smoke tests only, document the failure mode here, and do
 not make cross-arm claims (G2).

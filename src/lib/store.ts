@@ -41,6 +41,8 @@ export interface Assessment {
    * decisions). Unknown-shaped by design — see src/lib/local/contract.ts.
    */
   localProvenance?: unknown;
+  /** Mirrored from localProvenance.scoresProvisional — true ⇒ UI must show feedback-only. */
+  scoresProvisional?: boolean;
 }
 
 export interface Essay {

@@ -147,21 +147,42 @@ export interface LocalModelOption {
 export const LOCAL_MODELS: LocalModelOption[] = [
   {
     id: 'gemma-3-1b',
-    name: 'Gemma 3 1B (Local)',
+    name: 'Gemma 3 1B web (Local)',
     type: 'local',
     description: "Google's compact open model — fast, runs on most devices",
     size: '~668 MB',
     sizeBytes: 700_383_232,
-    // Ungated public mirror of Google's gemma3-1b-it-int4-web.task (700,383,232 bytes).
+    // Ungated public mirror of Google's gemma3-1b-it-int4-web.task.
     downloadUrl:
       'https://huggingface.co/darkB/gemma3-1b-it-int4-web-litert/resolve/main/gemma3-1b-it-int4-web.task',
-    // Byte-identical mirrors of the official gemma3-1b-it-int4.task (554,661,243 bytes).
-    fallbackUrls: [
+    // NOTE (audit risk 3): no fallback URLs — the previous fallbacks served a
+    // DIFFERENT file (the 554,661,243-byte int4.task), which one sha256 pin
+    // cannot cover. That conversion is its own entry below.
+    verified: true,
+    // SHA-256 taken from the source repo's Git LFS OID (HF API tree/main),
+    // 2026-12-18. The downloader verifies the stream and DELETES mismatches.
+    // Move these files to SQU-hosted storage when available (sourceType).
+    sha256: '74f37adc3f94af1eaa0be70875b10060b2a2e45d533bfb7d5e2c08d3e4050cfe',
+    chatTemplate: 'gemma',
+    maxTokens: 2048,
+    deviceClass: 'S',
+    sourceType: 'third-party-mirror',
+  },
+  {
+    id: 'gemma-3-1b-int4',
+    name: 'Gemma 3 1B int4 (Local)',
+    type: 'local',
+    description: "Google's compact open model — smaller conversion, two identical mirrors",
+    size: '~529 MB',
+    sizeBytes: 554_661_243,
+    // Two byte-identical mirrors (identical Git LFS OIDs — verified 2026-12-18).
+    downloadUrl:
       'https://huggingface.co/K4N4T/gemma3-1B-it-int4.task/resolve/main/gemma3-1B-it-int4.task',
+    fallbackUrls: [
       'https://huggingface.co/AfiOne/gemma3-1b-it-int4.task/resolve/main/gemma3-1b-it-int4.task',
     ],
     verified: true,
-    sha256: null,
+    sha256: 'e3d981c01aeaaac69a84ffa0d4be13281b3176731063f1bea1c9fe6887bd9dee',
     chatTemplate: 'gemma',
     maxTokens: 2048,
     deviceClass: 'S',
@@ -178,7 +199,8 @@ export const LOCAL_MODELS: LocalModelOption[] = [
     downloadUrl:
       'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
     verified: true,
-    sha256: null,
+    // SHA-256 from litert-community Git LFS OID (HF API tree/main), 2026-12-18.
+    sha256: 'e608953f169aeb1bd7b9155fec2559825e08453fc209b84eda3a781ed0452fd2',
     chatTemplate: 'qwen',
     maxTokens: 1280,
     deviceClass: 'S',
@@ -195,7 +217,8 @@ export const LOCAL_MODELS: LocalModelOption[] = [
     downloadUrl:
       'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
     verified: true,
-    sha256: null,
+    // SHA-256 from litert-community Git LFS OID (HF API tree/main), 2026-12-18.
+    sha256: '8d867a7c93a6acf2892f08e0174e2f6f351ad256b7e3cfb6d6cd9c89794b42e0',
     chatTemplate: 'qwen',
     maxTokens: 1280,
     deviceClass: 'L',
@@ -213,7 +236,8 @@ export const LOCAL_MODELS: LocalModelOption[] = [
       'https://huggingface.co/litert-community/TinyLlama-1.1B-Chat-v1.0/resolve/main/TinyLlama-1.1B-Chat-v1.0_multi-prefill-seq_q8_ekv1280.task',
     verified: false,
     experimental: true,
-    sha256: null,
+    // SHA-256 from litert-community Git LFS OID (HF API tree/main), 2026-12-18.
+    sha256: '0f09dc7f792bb8d49b6629effaee3ed1a99e4506b082cd353471bdf391dee053',
     chatTemplate: 'chatml',
     maxTokens: 1280,
     deviceClass: 'M',
@@ -233,7 +257,16 @@ export function getLocalModel(modelId: string): LocalModelOption | undefined {
  * never drift apart.
  */
 export const MEDIAPIPE_TASKS_GENAI_VERSION = '0.10.29';
-export const MEDIAPIPE_WASM_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-genai@${MEDIAPIPE_TASKS_GENAI_VERSION}/wasm`;
+/**
+ * Self-hosted runtime (audit risk-3 fix): the WASM binaries are fetched into
+ * public/vendor/ at INSTALL time by scripts/fetch-runtime-assets.mjs and
+ * SHA-256-verified against benchmark/runtime-manifest.json; the ESM bundle
+ * (genai_bundle.mjs) is committed. Both are served SAME-ORIGIN at runtime —
+ * the app and worker never contact a third-party CDN, and there is no
+ * unpkg fallback.
+ */
+export const MEDIAPIPE_WASM_BASE = `/vendor/mediapipe/${MEDIAPIPE_TASKS_GENAI_VERSION}/wasm`;
+export const MEDIAPIPE_ESM_URL = `/vendor/mediapipe/${MEDIAPIPE_TASKS_GENAI_VERSION}/genai_bundle.mjs`;
 
 // ─── Legacy combined CONFIG export (kept for convenience) ────────────────────
 

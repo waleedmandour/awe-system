@@ -12,6 +12,7 @@ import { ModelDownloader } from '@/lib/model-downloader';
 import { getLocalModel } from '@/lib/config';
 import { runLocalPipeline } from '@/lib/local/pipeline';
 import { createInitializedLocalRuntime } from '@/lib/local/worker-runtime';
+import { getEnGbSpellchecker } from '@/lib/local/spelling';
 import {
   FileText,
   CheckCircle,
@@ -21,6 +22,7 @@ import {
   AlertCircle,
   Cpu,
   Loader2,
+  Cloud,
   RefreshCw,
 } from 'lucide-react';
 
@@ -65,6 +67,7 @@ const AssessmentScreen = ({ onComplete }: { onComplete: (assessment: Assessment)
   const [currentPhase, setCurrentPhase] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [localFailure, setLocalFailure] = useState<string | null>(null);
+  const feedbackOnlyRef = useRef(false); // retry as Tier B (feedback-only) after a failure
   const [retryCount, setRetryCount] = useState(0);
   const [retryCountdown, setRetryCountdown] = useState(0);
   const { toast } = useToast();
@@ -208,18 +211,33 @@ const AssessmentScreen = ({ onComplete }: { onComplete: (assessment: Assessment)
             topic: writingPrompt || null,
           });
 
-          runtime = await createInitializedLocalRuntime(preferredLocalModelId);
+          // British-English spellchecker for the analyzer features (audit
+          // M7: SQU uses British English; absent dictionary → rate null).
+          const spellcheck = await getEnGbSpellchecker().catch(() => null);
+
+          // Feedback-only retry (Tier B): skip the model entirely.
+          const forceTierB = feedbackOnlyRef.current;
+          feedbackOnlyRef.current = false;
+
+          runtime = forceTierB ? null : await createInitializedLocalRuntime(preferredLocalModelId);
+
           const { assessment: localAssessment, contract } = await runLocalPipeline(
             extractedText,
             criteria,
             {
               ...options,
-              modelId: preferredLocalModelId,
-              modelSha256: model?.sha256 ?? null,
-              chatTemplate: model?.chatTemplate ?? 'none',
-              runtimeId: runtime.id,
-              runtimeVersion: runtime.version,
-              maxTokens: model?.maxTokens ?? null,
+              ...(runtime
+                ? {
+                    modelId: preferredLocalModelId,
+                    modelSha256: model?.sha256 ?? null,
+                    chatTemplate: model?.chatTemplate ?? 'none',
+                    runtimeId: runtime.id,
+                    runtimeVersion: runtime.version,
+                    maxTokens: model?.maxTokens ?? null,
+                  }
+                : {}),
+              forceTierB,
+              spellcheck,
             },
             runtime
           );
@@ -232,6 +250,21 @@ const AssessmentScreen = ({ onComplete }: { onComplete: (assessment: Assessment)
           setProgress(100);
           const enriched = recalculateScores(localAssessment);
           enriched.localProvenance = contract;
+          enriched.scoresProvisional = contract.scoresProvisional;
+          if (contract.abstain) {
+            toast({
+              title: 'Review required',
+              description: contract.relevanceGate.offTopic
+                ? 'The on-device check flagged this essay as possibly off-topic. Scores are provisional — please review against the task.'
+                : 'The on-device checks flagged this essay for review. Scores are provisional.',
+              variant: 'destructive',
+            });
+          } else if (contract.scoresProvisional) {
+            toast({
+              title: 'Feedback only',
+              description: 'The on-device model could not produce a validated score this time. The feedback below is practice guidance, not a mark.',
+            });
+          }
           setTimeout(() => onCompleteRef.current(enriched), 500);
           return;
         } catch (localErr) {
@@ -262,6 +295,19 @@ const AssessmentScreen = ({ onComplete }: { onComplete: (assessment: Assessment)
       setError(errorMsg);
     }
   }, [extractedText, selectedCourse, geminiApiKey, assessmentApiKey, selectedExamType, writingPrompt, selectedSourceTextId, useLocalAssessment, preferredLocalModelId, preferredCloudModelId, performCloudAssessment, toast]);
+
+  // AUDIT risk 4: after a local failure, offer the PRIVATE feedback-only tier
+  // (analyzers, no model, no score shown) BEFORE the cloud consent option —
+  // the student's privacy-preserving default comes first.
+  const retryFeedbackOnly = useCallback(() => {
+    setLocalFailure(null);
+    setError(null);
+    setProgress(0);
+    setCurrentPhase(0);
+    completedRef.current = false;
+    feedbackOnlyRef.current = true;
+    void performAssessment();
+  }, [performAssessment]);
 
   // Explicit consent path: the student chose cloud assessment after a local
   // failure. This is the ONLY way a locally-enabled essay reaches the cloud
@@ -351,26 +397,51 @@ const AssessmentScreen = ({ onComplete }: { onComplete: (assessment: Assessment)
             </div>
             <h2 className="text-xl font-semibold mb-2">Assessment Failed</h2>
             <p className="text-muted-foreground text-sm mb-2">{error}</p>
-            {retryCountdown > 0 && retryCount < MAX_AUTO_RETRIES ? (
+            {retryCountdown > 0 && retryCount < MAX_AUTO_RETRIES && !localFailure ? (
               <p className="text-sm font-medium text-amber-600 mb-6">
                 Auto-retrying in {retryCountdown}s... (Attempt {retryCount}/{MAX_AUTO_RETRIES})
               </p>
-            ) : retryCount >= MAX_AUTO_RETRIES ? (
+            ) : retryCount >= MAX_AUTO_RETRIES && !localFailure ? (
               <p className="text-sm font-medium text-amber-600 mb-6">
                 Automatic retries paused to protect your API quota. Check your API key or quota in Settings, then tap Retry Now.
               </p>
-            ) : (
+            ) : !localFailure ? (
               <p className="text-sm text-muted-foreground mb-6">
                 Starting retry...
               </p>
+            ) : (
+              <p className="text-xs text-muted-foreground mb-6">
+                Nothing has been sent to the cloud. Choose how to continue below — on-device feedback keeps your essay on this phone.
+              </p>
             )}
-            <Button
-              onClick={handleRetryNow}
-              className="bg-[#1a5f2a] hover:bg-[#1a5f2a]/90"
-            >
-              <RefreshCw className="w-4 h-4 mr-2" />
-              Retry Now
-            </Button>
+            {localFailure ? (
+              <div className="flex flex-col gap-2 w-full">
+                {/* AUDIT risk 4: the private option comes FIRST. */}
+                <Button
+                  onClick={retryFeedbackOnly}
+                  className="bg-[#1a5f2a] hover:bg-[#1a5f2a]/90"
+                >
+                  <RefreshCw className="w-4 h-4 mr-2" />
+                  Continue on-device (feedback only, private)
+                </Button>
+                <Button
+                  onClick={consentCloud}
+                  variant="outline"
+                  className="text-muted-foreground"
+                >
+                  <Cloud className="w-4 h-4 mr-2" />
+                  Use cloud instead (sends essay to the cloud)
+                </Button>
+              </div>
+            ) : (
+              <Button
+                onClick={handleRetryNow}
+                className="bg-[#1a5f2a] hover:bg-[#1a5f2a]/90"
+              >
+                <RefreshCw className="w-4 h-4 mr-2" />
+                Retry Now
+              </Button>
+            )}
           </motion.div>
         </div>
       </PageTransition>

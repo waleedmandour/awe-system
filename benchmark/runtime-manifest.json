@@ -1,0 +1,31 @@
+{
+  "$id": "awe-runtime-manifest",
+  "description": "SHA-256 pins for the self-hosted MediaPipe tasks-genai runtime (audit risk 3 fix). Assets land in public/vendor/ (gitignored for the multi-MB WASM binaries; genai_bundle.mjs is committed) and are fetched/verified by scripts/fetch-runtime-assets.mjs (postinstall). Runtime code is therefore served SAME-ORIGIN at runtime with integrity verified at install — no third-party CDN is contacted by the app or worker, and no unpkg fallback exists.",
+  "version": "0.10.29",
+  "source": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-genai@0.10.29",
+  "assets": [
+    {
+      "path": "public/vendor/mediapipe/0.10.29/genai_bundle.mjs",
+      "sha256": "73bae6514adb91eeeb03a92968f5e97dd0d690b54aed8fbf3cea1651cdc5f50d",
+      "note": "Committed to the repo (60 KB); hash re-verified at every install."
+    },
+    {
+      "path": "public/vendor/mediapipe/0.10.29/wasm/genai_wasm_internal.js",
+      "sha256": "dd02fb217a4aed569e504444eda9a1972a80c8017c96e4000687782690eed927"
+    },
+    {
+      "path": "public/vendor/mediapipe/0.10.29/wasm/genai_wasm_internal.wasm",
+      "sha256": "87a7324d0e26e1c1d880ba9a1c9864c8b17192c5d9db996cdf3bfaeb217f5483",
+      "sizeBytes": 27220715
+    },
+    {
+      "path": "public/vendor/mediapipe/0.10.29/wasm/genai_wasm_nosimd_internal.js",
+      "sha256": "de27f0cece107f131c37e27d06aaa6978fdaa23e6575b3166c262c3c0ca15581"
+    },
+    {
+      "path": "public/vendor/mediapipe/0.10.29/wasm/genai_wasm_nosimd_internal.wasm",
+      "sha256": "edbb7cf04f2777c2f657b457abcfbe5a4d7f6cbeb7e4aecbac49790a45fef35b",
+      "sizeBytes": 27081142
+    }
+  ]
+}

@@ -1,37 +1,58 @@
 /**
- * ─── AWE System — Score combination & calibration (Arm L, spec §10.3 step 3) ─
+ * ─── AWE System — Score combination (Arm L, spec §10.3 step 3) ───────────────
  *
- * Combines (a) deterministic analyzer features and (b) per-criterion LLM
- * scores into final per-criterion scores, with an explicit abstain/escalate
- * flag near band boundaries or when signals disagree.
+ * AUDIT RISK-2 REWORK (2026-12): the default is CONSTRAINED LLM-ONLY — the
+ * deterministic rule bands are NOT blended into student scores by default
+ * (the hand-coded thresholds have no empirical basis, and blending compressed
+ * scores toward an invented band). Rules remain available ONLY as a
+ * pre-registered ABLATION for benchmarking, and as the fallback for
+ * criteria the LLM failed to score.
  *
- * TWO MODES:
- *  - 'rules' (default): transparent band mapping from analyzer features to
- *    rubric bands. HONESTLY LABELLED UNCALIBRATED — it encodes the official
- *    band descriptors by hand and has NOT been fitted on student data.
- *  - 'calibrated': ordinal logistic combination loaded from a coefficients
- *    JSON produced by benchmark/calibration/fit_ordinal.mjs on the TRAIN
- *    split. Enabling it is supervisor gate G5; absent coefficients fall
- *    back to rules with `calibrated: false` in the result.
+ * Modes (NEXT_PUBLIC_AWE_LOCAL_COMBINATION, default 'llm-only'):
+ *   'llm-only'  — LLM score per criterion; rule band only as fallback for
+ *                 null LLM scores. THIS IS THE MEASURED ARM.
+ *   'blend'     — 0.75×LLM + 0.25×rules (ablation study only).
+ *   'rules'     — rules only (ablation; no LLM). Always scoresProvisional.
  *
- * The output is always on the rubric's 0.5-step grid, clamped to maxScore.
+ * Calibration: an ordinal (proportional-odds) combination will be fitted by
+ * benchmark/calibration/fit_ordinal.mjs on the TRAIN split after Stage R
+ * (gate G5). Until that exists, supplying coefficients RAISES — nothing is
+ * silently "calibrated", and no linear approximation is used (the audit
+ * flagged the previous linear implementation as mislabelled).
  */
 
 import type { AnalyzerFeatures } from './analyzers';
+
+export type LocalCombinationMode = 'llm-only' | 'blend' | 'rules';
+
+export function resolveCombinationMode(): LocalCombinationMode {
+  const raw =
+    (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_AWE_LOCAL_COMBINATION) || 'llm-only';
+  return raw === 'blend' || raw === 'rules' ? raw : 'llm-only';
+}
 
 export interface CombinationInput {
   criteria: { name: string; maxScore: number }[];
   features: AnalyzerFeatures;
   /** Per-criterion LLM scores (Tier A), same order as criteria. Null for Tier B. */
   llmScores?: (number | null)[] | null;
-  /** Calibration coefficients (G5). Null → rules mode. */
+  /** Calibration coefficients — NOT SUPPORTED until the G5-gated fitter exists. */
   calibration?: OrdinalCalibration | null;
+  /** Overrides NEXT_PUBLIC_AWE_LOCAL_COMBINATION (tests). */
+  mode?: LocalCombinationMode;
 }
 
+/**
+ * Shape of the future G5-gated calibration artefact. Deliberately EMPTY of
+ * behaviour: there is no fitted model, no data, and no fitter script yet
+ * (audit: the previous linear "calibrated" path was neither ordinal nor
+ * fitted). benchmark/calibration/fit_ordinal.mjs must be implemented and
+ * supervised (gate G5) before any calibration reaches production.
+ */
 export interface OrdinalCalibration {
   /** Coefficient set id (e.g. "foundation-0230-ordinal-v1"). */
   id: string;
-  /** Intercept-per-criterion-thresholds and shared slopes, see fit_ordinal.mjs. */
+  /** Proportional-odds thresholds/slopes — format fixed by the fitter. */
   weights: Record<string, number>;
   /** Feature keys the model expects, in order. */
   featureKeys: string[];
@@ -41,9 +62,13 @@ export interface OrdinalCalibration {
 
 export interface CombinationOutcome {
   criterionScores: number[];
+  /** True when the displayed scores are NOT from the measured arm (Tier B or
+   *  the rules ablation). The UI must present these as feedback-only. */
+  scoresProvisional: boolean;
+  /** Which mode actually produced the scores (recorded in the contract). */
+  mode: LocalCombinationMode;
   abstain: boolean;
   abstainReason: string | null;
-  calibrated: boolean;
 }
 
 function clampHalf(value: number, max: number): number {
@@ -52,14 +77,12 @@ function clampHalf(value: number, max: number): number {
 }
 
 /**
- * Transparent band rules. Signals (deliberately simple, documented for the
- * supervisor's review):
- *  - grammar band: driven by spelling-error rate (proxy for surface accuracy);
- *  - vocabulary band: driven by lexical-band share + TTR;
- *  - organisation band: driven by paragraph count vs length + cohesive density;
- *  - task band: driven by word-count compliance + topic relevance.
+ * Transparent hand-coded band mapping — ABLATION ONLY (audit risk 2). These
+ * thresholds encode judgement calls, not fitted parameters; the grammar band
+ * is driven by spelling rate alone. Never shown to students as a score unless
+ * the rules ablation is explicitly enabled, and then only as provisional.
  */
-function ruleBandScore(
+export function ruleBandScore(
   criterionName: string,
   maxScore: number,
   f: AnalyzerFeatures
@@ -99,68 +122,58 @@ function ruleBandScore(
   }
 }
 
-function combineWithCalibration(
-  input: CombinationInput,
-  calibration: OrdinalCalibration
-): CombinationOutcome {
-  const featureVector = {
-    wordCount: input.features.wordCount,
-    ttr: input.features.typeTokenRatio,
-    mtld: input.features.mtld,
-    spelling: input.features.spellingErrorRate ?? 0.08,
-    cohesion: input.features.cohesiveDeviceDensity,
-    paragraphs: input.features.paragraphs.count,
-    relevance: input.features.topicRelevance ?? 0.3,
-    overlap: input.features.sourceOverlapRatio ?? 0,
-  };
-  const criterionScores = input.criteria.map((criterion, i) => {
-    const llm = input.llmScores?.[i];
-    if (llm == null) return clampHalf(ruleBandScore(criterion.name, criterion.maxScore, input.features), criterion.maxScore);
-    const key = `slope_${criterion.name}`;
-    const slope = calibration.weights[key] ?? 1;
-    const intercept = calibration.weights[`intercept_${criterion.name}`] ?? 0;
-    const featureSum = calibration.featureKeys.reduce((sum, k) => sum + (featureVector[k as keyof typeof featureVector] ?? 0) * (calibration.weights[`w_${k}`] ?? 0), 0);
-    return clampHalf(llm * slope + intercept + featureSum, criterion.maxScore);
-  });
-  return { criterionScores, abstain: false, abstainReason: null, calibrated: true };
-}
-
-export function combineScores(input: CombinationInput): CombinationOutcome {
-  if (input.calibration && Object.keys(input.calibration.weights ?? {}).length > 0) {
-    return combineWithCalibration(input, input.calibration);
-  }
+function combine(input: CombinationInput, mode: LocalCombinationMode): CombinationOutcome {
+  const hasLlm = (input.llmScores ?? []).some((s) => s != null);
 
   const criterionScores = input.criteria.map((criterion, i) => {
     const llm = input.llmScores?.[i];
     const ruleScore = ruleBandScore(criterion.name, criterion.maxScore, input.features);
-    if (llm == null) return ruleScore;
-    // Tier A blend: trust the LLM but pull it toward the deterministic band
-    // when the two disagree by more than a full band (≥1.5 raw points at
-    // max 6). Weight grows with analyzer confidence (spelling dictionary).
-    const hasDictionary = input.features.spellingErrorRate != null;
-    const pull = hasDictionary ? 0.25 : 0.35;
-    const blended = llm * (1 - pull) + ruleScore * pull;
-    return clampHalf(blended, criterion.maxScore);
+
+    if (mode === 'rules') return ruleScore;
+    if (llm == null) return ruleScore; // fallback band for an unparseable criterion
+    if (mode === 'blend') {
+      // Ablation only — pull toward the deterministic band (audit risk 2).
+      const hasDictionary = input.features.spellingErrorRate != null;
+      const pull = hasDictionary ? 0.25 : 0.35;
+      return clampHalf(llm * (1 - pull) + ruleScore * pull, criterion.maxScore);
+    }
+    // llm-only (default): the constrained LLM score stands as-is, clamped to
+    // the rubric grid. No hand-coded band touches the student's score.
+    return clampHalf(llm, criterion.maxScore);
   });
 
-  // Abstain rules (pre-registered defaults, spec L6-3/L6-4):
-  //  - analyzer/LLM disagreement ≥ 2.0 points on any criterion,
-  //  - or no dictionary and no topic/source (weak verification context).
+  // Abstain rule (PROPOSED default — see benchmark/PREREGISTRATION.md; not yet
+  // validated on real essays): analyzer/LLM disagreement ≥ 2.0 points.
   const abstainCandidates: string[] = [];
-  input.criteria.forEach((criterion, i) => {
-    const llm = input.llmScores?.[i];
-    if (llm != null) {
-      const ruleScore = ruleBandScore(criterion.name, criterion.maxScore, input.features);
-      if (Math.abs(llm - ruleScore) >= 2.0) {
-        abstainCandidates.push(`${criterion.name}: llm ${llm} vs analyzer band ${ruleScore}`);
+  if (hasLlm) {
+    input.criteria.forEach((criterion, i) => {
+      const llm = input.llmScores?.[i];
+      if (llm != null) {
+        const ruleScore = ruleBandScore(criterion.name, criterion.maxScore, input.features);
+        if (Math.abs(llm - ruleScore) >= 2.0) {
+          abstainCandidates.push(`${criterion.name}: llm ${llm} vs analyzer band ${ruleScore}`);
+        }
       }
-    }
-  });
+    });
+  }
 
   return {
     criterionScores,
+    scoresProvisional: !hasLlm || mode === 'rules',
+    mode,
     abstain: abstainCandidates.length > 0,
     abstainReason: abstainCandidates.length > 0 ? abstainCandidates.join('; ') : null,
-    calibrated: false,
   };
+}
+
+export function combineScores(input: CombinationInput): CombinationOutcome {
+  if (input.calibration && Object.keys(input.calibration.weights ?? {}).length > 0) {
+    // Honest refusal (audit latent-bug fix): no fitter exists, no data exists,
+    // and a linear approximation would be mislabelled. Calibration arrives
+    // only through gate G5 with a real proportional-odds fit.
+    throw new Error(
+      'Calibration coefficients supplied but no ordinal fitter exists (benchmark/calibration/fit_ordinal.mjs is gate-G5 pending). Arm L runs uncalibrated; refusing to pretend otherwise.'
+    );
+  }
+  return combine(input, input.mode ?? resolveCombinationMode());
 }

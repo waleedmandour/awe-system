@@ -44,6 +44,13 @@ test-split run (gate G-T). Every locked version is hash-pinned in
 
 - Essays with incomplete consent, broken scans, or rater dropout below the
   double-marking requirement.
+- The synthetic corpus (`data/corpus/synthetic/`) is AI-authored by the coding
+  agent and enters NO accuracy analysis: it is restricted to robustness-
+  mechanics checks, offline harness/CI workloads and negative controls.
+- Pre-registered gate measurement: the Arm L relevance gate's false-positive
+  rate on real student essays must be estimated (train split) before its
+  thresholds (0.08 abstain / 0.15 flag) are confirmed; until then the gate is
+  abstain-only by construction.
 - Any deviation from this plan is logged in `gate-log.md` with date and
   reason, before looking at test-split results.
 

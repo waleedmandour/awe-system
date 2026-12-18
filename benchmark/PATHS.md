@@ -87,6 +87,26 @@ block). `data/corpus/synthetic/` carries the isolation statement; the CI test
 asserts determinism, CER calibration and invariants. LLM-authored tiers are a
 supervisor-gated follow-up.
 
+## 5b. Audit response (2026-12-18) — state after external review
+
+External review confirmed the work but found three defects and one untrue
+claim; all are fixed on branch `arm-l-audit-fixes`:
+
+1. Model hashes are no longer `null`: all five catalogue entries carry
+   SHA-256 pins from the source repos' Git LFS OIDs (HF API, 2026-12-18); the
+   Gemma entry was SPLIT (its former fallbacks were byte-different files).
+2. The MediaPipe runtime is self-hosted: WASM fetched at install and
+   hash-verified against `benchmark/runtime-manifest.json`; the worker imports
+   a same-origin ESM bundle — no jsdelivr/unpkg at runtime.
+3. The off-topic gate no longer forces zero scores (abstain/flag only); the
+   combination default is constrained LLM-only with the rule bands demoted to
+   an explicit ablation (`NEXT_PUBLIC_AWE_LOCAL_COMBINATION`); the linear
+   "calibrated" path was removed (coefficients now raise).
+4. en-GB spelling delivered (nspell + vendored Hunspell dictionary, MIT+BSD).
+5. The synthetic corpus is disclosed as AI-authored (README wording fixed).
+6. Eval-log privacy + local-run hardening landed; FB1 tooling exists
+   (`scripts/analysis/feedback-quality.mjs`); external-data tests added.
+
 ## 6. Supervisor-gated items intentionally NOT executed
 
 Stage R (human data), pre-registration filing, any API spend (Stages D-real, E1-real,

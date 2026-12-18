@@ -16,6 +16,9 @@ past a closed gate without the supervisor's entry.
 | — | G-D | **OPEN** — R2 security findings (V15: public staff whitelist; cookie-only middleware trust) reported to owner privately; never recorded in repo artifacts | agent → owner | final chat summary only |
 | — | G2 | **OPEN** — Arm L benchmark claims blocked until L6 gates measured on devices | supervisor | READINESS.md all PENDING |
 
+| 2026-12-18 | Audit response | External review (Claude audit) received; agent worklist executed on branch `arm-l-audit-fixes` — risks 1-4 fixed (gate abstain-only, llm-only default arm, hashes pinned from HF LFS OIDs + self-hosted runtime, device gate + Tier-B-first), M7 en-GB spelling delivered, latent bugs fixed (eval-log text stripped, local-run hardened, linear calibration removed), FB1 tooling added, external-data tests added (Gutenberg fixtures, agent did not author the data) | agent | branch commits 1fd15c4, 769664d, cc155a1 + final |
+| 2026-12-18 | Data disclosure | Synthetic base essays disclosed as AI-AUTHORED (agent-written, no human review) in data/corpus/synthetic/README.md; any paper must carry this disclosure | agent | README diff |
+
 ## Standing invariants honoured
 
 1. No real student data touched (synthetic corpus only).

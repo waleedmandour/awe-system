@@ -26,7 +26,9 @@ per the spec.
 | `totalScore`, `maxScore` | Recomputed deterministically | Must equal the sums |
 | `evidenceSpans[]` | quote, verified, similarity | Unverifiable quotes are dropped from feedback but recorded here |
 | `groundingRate` | verified / total quotes | Stage FB1 automatic metric |
-| `abstain`, `abstainReason` | Escalation flag | ≥2.0-point analyzer/LLM disagreement, or weak verification context |
+| `abstain`, `abstainReason` | Escalation flag | ≥2.0-point analyzer/LLM disagreement, relevance-gate abstain (suspected off-topic — no score is forced), or weak verification context |
+| `scoresProvisional` | True when scores do NOT come from the measured arm | Tier B (analyzers-only), rules ablation, or all-fallback runs; the UI must show feedback WITHOUT a validated score (audit risk 2) |
+| `combinationMode` | `llm-only` (measured arm) / `blend` / `rules` | blend+rules exist for pre-registered ablations only |
 | `relevanceGate` | offTopic, injectionSuspected, reasons | L4 gate decisions are final (deterministic zeros for off-topic) |
 | `analyzers` | Full feature snapshot | Reproducibility + the B1 baseline |
 | `calibrationUsed` | Whether G5-gated coefficients were applied | Rules mode is always labelled uncalibrated |
@@ -38,6 +40,18 @@ the visible UI keeps its existing shape. Local-run telemetry
 (`POST /api/eval/local-run`) stays score-numbers-only — the contract record
 never leaves the device unless the supervisor extends the whitelist with
 non-identifying technical fields.
+
+## Audit amendments (2026-12-18)
+
+- Tier A no longer requires `modelSha256` at runtime (catalogue pins were
+  unpinned then) — but it now EXISTS for every model (HF LFS OIDs) and Arm L
+  benchmark claims still require verified downloads (gate precondition in
+  `benchmark/local/READINESS.md`).
+- Gate decisions never replace scores (audit risk 1): the relevance gate can
+  flag or abstain, nothing else.
+- Calibration: `combineScores` raises if coefficients are supplied — there is
+  no fitter and no data (audit latent-bug fix; the previous linear
+  implementation was mislabelled).
 
 ## Change discipline
 
